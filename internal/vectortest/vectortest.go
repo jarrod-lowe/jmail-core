@@ -48,8 +48,8 @@ type Vector struct {
 	Metadata Object
 }
 
-// Vectors stands in for the vector buckets of an AWS account. It keeps vectors, and finds none. Set the fields before the
-// first request.
+// Vectors stands in for the vector buckets of an AWS account. It keeps vectors, and finds them, as query.go says. Set the
+// fields before the first request.
 type Vectors struct {
 	// Mode is that of each index that is made. Empty is ENHANCED.
 	Mode string
@@ -186,7 +186,7 @@ func (v *Vectors) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		case request.Operation == "GetIndex":
 			reply(w, Object{"index": index})
 		default:
-			reply(w, Object{"vectors": []any{}, "distanceMetric": "cosine"})
+			v.query(w, request, index)
 		}
 	default:
 		v.t.Errorf("the stand-in for S3 Vectors doesn't know %s", request.Operation)

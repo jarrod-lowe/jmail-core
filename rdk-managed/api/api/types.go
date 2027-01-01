@@ -1057,6 +1057,54 @@ type RuleWritten struct {
 	No *RulePhrase `json:"no,omitzero"`
 }
 
+// Search200CacheControl is components.headers.NoStore.schema in the API's document.
+type Search200CacheControl string
+
+// The values of Search200CacheControl.
+const (
+	Search200CacheControlNoStore Search200CacheControl = "no-store"
+)
+
+// SearchResult is components.schemas.SearchResult in the API's document.
+//
+// A thread that a search found
+type SearchResult struct {
+	Thread ListedThread `json:"thread"`
+	// The IDs of the messages that fit, the best first. There can be more than these
+	Messages []string `json:"messages"`
+	// `words` if a message has words of the text, and `meaning` if one is among the nearest to what the text means. A
+	// thread with only `meaning` may have nothing to do with it
+	FoundBy []SearchResultFoundByItem `json:"foundBy"`
+}
+
+// SearchResultFoundByItem is components.schemas.SearchResult.properties.foundBy.items in the API's document.
+type SearchResultFoundByItem string
+
+// The values of SearchResultFoundByItem.
+const (
+	SearchResultFoundByItemWords   SearchResultFoundByItem = "words"
+	SearchResultFoundByItemMeaning SearchResultFoundByItem = "meaning"
+)
+
+// SearchResults is components.schemas.SearchResults in the API's document.
+//
+// What a search found
+type SearchResults struct {
+	// The best is first
+	Results []SearchResult `json:"results"`
+	// Whether the search by meaning worked. If not, only threads with the words are here, and the same search may find more
+	// later
+	SearchedByMeaning bool `json:"searchedByMeaning"`
+}
+
+// SearchText is components.schemas.SearchText in the API's document.
+//
+// A search
+type SearchText struct {
+	// What to look for, in any words. Something else than space has to be in it
+	Text string `json:"text"`
+}
+
 // SenderKind is components.schemas.SenderKind in the API's document.
 //
 // What sort of sender a message has. It is a guess, by its type or by a rule, and `unknown` may well be a person. For a

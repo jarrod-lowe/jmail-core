@@ -1,0 +1,88 @@
+package searchindex
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/s3vectors"
+	"github.com/aws/aws-sdk-go-v2/service/s3vectors/types"
+)
+
+// Found is a message that a search found.
+type Found struct {
+	Message string
+	Words   bool // it has words of the text
+	Meaning bool // one of its vectors is among the nearest
+}
+
+// Searcher searches the index of one account. AWS takes up to 1,024 characters of text. An account with no index has no mail
+// yet, so nothing is found. An error has nothing of what AWS said but its code, and nothing of what was looked for.
+type Searcher struct {
+	Client            *s3vectors.Client
+	Bucket            string
+	Account, Language string
+}
+
+// ByWords gives up to n messages that have words of the text, the best first. Each has its text on one vector only.
+func (s Searcher) ByWords(ctx context.Context, text string, n int) ([]Found, error) {
+	return s.query(ctx, n, text, nil)
+}
+
+// ByMeaning gives the messages of the n nearest vectors, each message where its nearest one is. There are fewer messages than
+// vectors.
+func (s Searcher) ByMeaning(ctx context.Context, vector []float32, n int) ([]Found, error) {
+	return s.query(ctx, n, "", vector)
+}
+
+// ByBoth has AWS search both ways, and merge what it finds. Its order depends on n, so ask for what is wanted and no more.
+func (s Searcher) ByBoth(ctx context.Context, text string, vector []float32, n int) ([]Found, error) {
+	return s.query(ctx, n, text, vector)
+}
+
+func (s Searcher) query(ctx context.Context, n int, text string, vector []float32) ([]Found, error) {
+	query := &s3vectors.QueryVectorsInput{
+		VectorBucketName: &s.Bucket, IndexName: aws.String(Name(s.Account)), TopK: aws.Int32(int32(n)), //nolint:gosec // it is a small constant
+	}
+	if vector != nil {
+		query.QueryVector = &types.VectorDataMemberFloat32{Value: vector}
+	}
+	if text != "" {
+		for _, field := range textFields(s.Language) {
+			query.QueryTexts = append(query.QueryTexts, types.QueryText{MetadataKey: field.MetadataKey, Text: &text})
+		}
+		// Only then is it in doubt how a message was found. That the scores say so is what AWS documents.
+		query.ReturnScores = vector != nil
+	}
+	var all []Found
+	at := map[string]int{}
+	for {
+		page, err := s.Client.QueryVectors(ctx, query)
+		if _, missing := errors.AsType[*types.NotFoundException](err); missing {
+			return nil, nil
+		}
+		if err != nil {
+			return nil, fmt.Errorf("search an index: %w", codeOf(err))
+		}
+		for _, v := range page.Vectors {
+			found := Found{Words: text != "", Meaning: vector != nil}
+			if scores := v.Scores; scores != nil && query.ReturnScores {
+				found.Words = len(scores.Bm25Scores) > 0
+				found.Meaning = scores.VectorDistance != nil || !found.Words
+			}
+			found.Message, _, _ = strings.Cut(aws.ToString(v.Key), "#") // as Put makes them
+			if i, had := at[found.Message]; had {
+				all[i].Words, all[i].Meaning = all[i].Words || found.Words, all[i].Meaning || found.Meaning
+				continue
+			}
+			at[found.Message] = len(all)
+			all = append(all, found)
+		}
+		if aws.ToString(page.NextToken) == "" { // AWS gives at most 100 in a page, however many are asked for
+			return all, nil
+		}
+		query.NextToken = page.NextToken
+	}
+}

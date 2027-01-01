@@ -26,10 +26,13 @@
   "module": {
     "api": {
       "access_policies": {
+        "embed": "${module.embed.policy}",
         "live": "${module.live.policy}"
       },
       "alarm_topic": "${var.deployment.alarm_topic}",
       "connection_values": {
+        "EMBED_PROFILE_ARN": "${module.embed.arn}",
+        "EMBED_REGION": "${module.embed.region}",
         "FILES_BUCKET_ARN": "${module.files.arn}",
         "FILES_BUCKET_NAME": "${module.files.name}",
         "LIVE_CHANNELS": "${module.live.channels}",
@@ -426,6 +429,12 @@
           "scope": "${module.people.scopes[\"api\"]}"
         },
         "POST /v1/accounts/{acct}/rules": {
+          "authorization": "JWT",
+          "function": "api",
+          "pool": "people",
+          "scope": "${module.people.scopes[\"api\"]}"
+        },
+        "POST /v1/accounts/{acct}/search": {
           "authorization": "JWT",
           "function": "api",
           "pool": "people",

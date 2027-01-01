@@ -23,6 +23,7 @@ import (
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/threads/threadstest"
 	"github.com/jarrod-lowe/jmail-core/internal/madeup/madeuptype"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
+	"github.com/jarrod-lowe/jmail-core/internal/titantest"
 	"github.com/jarrod-lowe/jmail-core/internal/vectortest"
 	calls "github.com/jarrod-lowe/jmail-core/rdk-managed/api/api"
 	"github.com/jarrod-lowe/jmail-core/rdk-managed/httpapi"
@@ -207,6 +208,8 @@ func newHandler(t testing.TB) *Handler {
 	t.Setenv("MAIN_TABLE_NAME", "jmail-core-test-main")
 	t.Setenv("FILES_BUCKET_NAME", "made-up-files")
 	t.Setenv("SEARCH_VECTOR_BUCKET_NAME", "made-up-vectors")
+	t.Setenv("EMBED_PROFILE_ARN", titantest.Model)
+	t.Setenv("EMBED_REGION", "ap-southeast-2")
 	t.Setenv("LIVE_CHANNELS", "/madeup-live")
 	t.Setenv("LIVE_HOST", "events.madeup.example")
 	handler, err := New(t.Context())

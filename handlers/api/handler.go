@@ -22,6 +22,8 @@ type Handler struct {
 	table  string        // the name of core's table
 	bucket string        // the name of the bucket with the files of messages
 	search string        // the name of the bucket with the search indexes
+	model  string        // the ARN of the profile for the model that makes vectors
+	region string        // where to ask that model
 	core   words.Phrases // core's own, in every language
 
 	channels  string                            // how the name of each channel of live updates starts
@@ -31,13 +33,14 @@ type Handler struct {
 // New runs once per cold start: read config here. An AWS client made here has no credentials, as the
 // function has none of its own: each method gets those of one account.
 //
-// It refuses to start without the names of the table, the buckets and the live updates, so a function that answers has been
-// given them.
+// It refuses to start without the names of the table, the buckets, the model and the live updates, so a function that answers
+// has been given them.
 func New(_ context.Context) (*Handler, error) {
 	h := &Handler{listeners: listeners.New}
 	var host string // where changes are sent, which rdk's own code reads again
 	for name, value := range map[string]*string{
 		"MAIN_TABLE_NAME": &h.table, "FILES_BUCKET_NAME": &h.bucket, "SEARCH_VECTOR_BUCKET_NAME": &h.search,
+		"EMBED_PROFILE_ARN": &h.model, "EMBED_REGION": &h.region,
 		"LIVE_CHANNELS": &h.channels, "LIVE_HOST": &host,
 	} {
 		if *value = os.Getenv(name); *value == "" {

@@ -97,8 +97,8 @@ Built 2027-01-01, step 6.4 of the plan. For each message that is stored, `enrich
 - **A message has no limit on its vectors** (the owner, 2027-01-01). The longest `content.json` can make about 750, as long
   paragraphs can leave room for only one new one in each chunk. That would cost about 2 US cents. So `enrich` has 120 seconds:
   with a stand-in for Titan that takes 0.2 seconds for each text, 742 vectors took 38.
-- **It has 128 MB.** Measured outside AWS, the longest messages took up to 27 MB more than `enrich` takes when it does
-  nothing. In AWS it used up to 84 MB before it filled anything. Both together are close to the limit, and not yet measured there.
+- **It has 128 MB, which is enough.** Measured in AWS (test, 2027-01-01), it used 91 MB with a short message, and 104 MB with
+  the longest, whose 734 vectors took 19.7 seconds.
 
 As tested, all mail was in one index of email only, and Enron mail was put in
 the same index as personal mail. An index per account, and other message types,
@@ -241,6 +241,34 @@ counts. A long recipient list is cut to fit, so a filter on a recipient can miss
 a message sent to a very large list.
 
 ## How a search runs
+
+### In production
+
+Built 2027-01-01, step 6.6 of the plan, in [`internal/kernel/search`](../../internal/kernel/search/search.go), and still to be
+tried in AWS. It follows the steps below, without [filters and date windows](#4-date-windows-for-broad-filters), which come with
+6.8, and without [reranking](#6-rerank), which comes with 6.11. So until 6.11 the merged order is the order, and nothing leaves
+Australia.
+
+What was agreed (the owner, 2027-01-01):
+
+- **A search finds threads,** as they are now, each with the IDs of up to 10 of its messages that fit. So "if asked" in
+  [step 7](#7-finish-in-the-api) is superseded.
+- **Up to 50 threads, and no second page.** So "200+" in step 7 is superseded too.
+- **Nothing is cut off for being a poor match,** as a search by meaning always finds something. Each thread says instead whether
+  it was found by its words, its meaning or both.
+- **Threads in trash and spam are left out.** They are still in the index, so they are dropped afterwards.
+- **If the model gives no vector, the search is by words alone,** and the reply says so. It has 3 seconds, with its retries.
+- **Marking what matched, and exact phrases, are 6.28.**
+- **What was looked for is never logged,** and has at most 1,000 characters.
+
+And these details:
+
+- A search reads at most 100 messages from the merged list. With many in one thread, or in trash, fewer than 50 threads come
+  back, even if more would fit.
+- An ordinary search asks for its 300 nearest vectors once. The trial asked again when they were of fewer than 100 messages, and
+  this doesn't.
+- A lookup asks for 50 vectors, as in the trial.
+- A thread is where its best message is.
 
 ### 1. Decide what kind of search it is
 

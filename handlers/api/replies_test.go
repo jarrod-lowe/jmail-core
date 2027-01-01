@@ -18,6 +18,7 @@ func TestEveryCallsReply(t *testing.T) {
 	version := threadOf(t, w, stored.ThreadID, "").Messages[0].Content.Version
 	labelled := threadstest.New(t, "a1")
 	made := newLabel(t, labelled, "k1", "Travel")
+	_, found := searchFor(t, newFinder(t), "roof")
 	apitest.EveryCall(t, "api", map[string]apitest.Reply{
 		"startup":     send(t, caller, getStartup, claims()),
 		"words":       send(t, caller, getWords, claims()),
@@ -29,6 +30,7 @@ func TestEveryCallsReply(t *testing.T) {
 		"modifyThreads": change(t, newReader(t, w), "a1", "k1",
 			fmt.Sprintf(`{"threads":[{"id":%q,"place":"day","arrived":1,"timer":{"day":"2027-01-08"}},{"id":%q,"read":false}]}`, stored.ThreadID, madeUpThread)),
 		"modifyMessages":   markMessages(t, newReader(t, w), "a1", "k2", marksOf(stored.ThreadID, true, stored.MessageID)),
+		"search":           found,
 		"createLabel":      labelCall(t, labelled, postLabel, "", "k2", `{"name":"Shops"}`),
 		"listLabels":       labelCall(t, labelled, getLabels, "", "", ""),
 		"renameLabel":      labelCall(t, labelled, patchLabel, made, "", `{"name":"Trips"}`),
@@ -47,7 +49,7 @@ func TestEveryCallsReply(t *testing.T) {
 // rdk asks the handler for the body of each error that no method answered.
 func TestEveryCallsErrors(t *testing.T) {
 	handler := newHandler(t)
-	for _, operation := range []string{"startup", "words", "listThreads", "getThread", "getContent", "linkFiles", "modifyThreads", "modifyMessages",
+	for _, operation := range []string{"startup", "words", "listThreads", "getThread", "getContent", "linkFiles", "modifyThreads", "modifyMessages", "search",
 		"listLabels", "createLabel", "renameLabel", "deleteLabel", "restoreLabel", "listRules", "listDefaultRules", "listRuleParts", "createRule", "changeRule", "deleteRule", "checkLimits",
 	} {
 		for _, status := range []int{http.StatusBadRequest, http.StatusForbidden, http.StatusInternalServerError} {

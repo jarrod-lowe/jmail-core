@@ -177,7 +177,7 @@ All Go on `provided.al2023`, arm64, no VPC.
 
 | Repo | Lambda | Trigger | Notes |
 | --- | --- | --- | --- |
-| core | `api` | HTTP API `/v1/*`, JWT | The only one a user waits for |
+| core | `api` | HTTP API `/v1/*`, JWT | The only one a user waits for. It also [searches](../SEARCH-DESIGN.md#in-production) (6.6), for which it asks the model for a vector of what is looked for |
 | core | `clients` | HTTP API `/v1/clients/*`, open to anyone | Says [how a client connects](PROTOCOL.md#how-a-client-connects). Apart from `api`, as rdk gives a function one kind of caller. It can reach no table and no file |
 | core | `may-listen` | AppSync Events, when somebody starts to listen | Decides [who hears of an account's changes](PROTOCOL.md#live-updates). It reads who has which account, and nothing else |
 | core | `ingest` | HTTP API `/sys/v1/*`, IAM | Apart from `api` so a bad `api` release can't stop mail |
@@ -272,7 +272,8 @@ neither matters. Events are listed in [TYPE-CONTRACT.md](TYPE-CONTRACT.md#3-even
 - **Per-account credentials, for `api`.** For each request, rdk's code reads the caller's memberships with the function's
   role. It then calls STS `GetScopedCredentials` (Sydney's endpoint) for credentials limited to one of those accounts: its DynamoDB
   keys, or [its folder of files](DATA-MODEL.md#names-in-files), which it can only read, or its vector index, which it can only
-  search. Rows, files and the index take credentials of their own, so a call that needs no file can't reach one. They are cached until a minute before
+  search. Rows, files and the index take credentials of their own, so a call that needs no file can't reach one. All of `api`'s credentials,
+  those below too, may also ask the embedding model for a vector, which is no account's. They are cached until a minute before
   they expire. **Core's own code never has the role's credentials,** so a mistake in it can't reach an account that the
   caller isn't in. It guards against bugs, not against a compromised Lambda. Other credentials, the same for every caller,
   read what each type registered, for `startup` and `words`, and reach nothing else. A third kind can only read the rows of

@@ -100,7 +100,7 @@ func TestReturned(t *testing.T) {
 func TestEveryCallFindsTheUntested(t *testing.T) {
 	right := func() map[string]Reply {
 		return map[string]Reply{
-			"startup": {Status: http.StatusOK}, "words": {Status: http.StatusOK}, "listThreads": {Status: http.StatusOK},
+			"startup": {Status: http.StatusOK}, "search": {Status: http.StatusOK}, "words": {Status: http.StatusOK}, "listThreads": {Status: http.StatusOK},
 			"getThread": {Status: http.StatusOK}, "getContent": {Status: http.StatusOK},
 			"linkFiles": {Status: http.StatusOK}, "modifyThreads": {Status: http.StatusOK}, "modifyMessages": {Status: http.StatusOK}, "listRules": {Status: http.StatusOK}, "listDefaultRules": {Status: http.StatusOK}, "listRuleParts": {Status: http.StatusOK}, "checkLimits": {Status: http.StatusOK},
 			"listLabels": {Status: http.StatusOK}, "createLabel": {Status: http.StatusOK}, "renameLabel": {Status: http.StatusOK},

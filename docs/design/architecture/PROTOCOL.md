@@ -384,7 +384,15 @@ publishes the IDs of the threads that changed, and nothing else: `{"threads":["â
 
 ## Search
 
-`POST /search` with text, filters, `as` (threads or messages), `sort` (relevance or date) and
+**So far** (6.6) `POST /v1/accounts/{acct}/search` takes only `text`, of up to 1,000 characters, and gives up to 50 threads, the best
+first, with no second page. [What was agreed](../SEARCH-DESIGN.md#in-production) says why.
+
+- Each result has the `thread`, as in a list, the IDs of up to 10 `messages` of it that fit, and `foundBy`: `words`, `meaning` or
+  both.
+- `searchedByMeaning` is false if the search by meaning didn't work, and only words were looked for.
+- Threads in trash and spam are left out.
+
+The rest is for later: `POST /search` with text, filters, `as` (threads or messages), `sort` (relevance or date) and
 `fields`.
 
 - **No text:** listed from DynamoDB: a label (places, unread and flagged are labels too), a sender or person, dates or type.

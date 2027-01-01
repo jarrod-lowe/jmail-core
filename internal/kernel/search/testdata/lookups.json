@@ -1,0 +1,214 @@
+[
+{
+"text": "",
+"lookup": false
+},
+{
+"text": "roof quote",
+"lookup": false
+},
+{
+"text": "the quote for the roof",
+"lookup": false
+},
+{
+"text": "2026",
+"lookup": false
+},
+{
+"text": "mail from 2026",
+"lookup": false
+},
+{
+"text": "12345",
+"lookup": true
+},
+{
+"text": "1234",
+"lookup": false
+},
+{
+"text": "call 0211234567",
+"lookup": true
+},
+{
+"text": "B-213",
+"lookup": false
+},
+{
+"text": "INV-00042",
+"lookup": true
+},
+{
+"text": "2pm",
+"lookup": true
+},
+{
+"text": "at 2pm",
+"lookup": true
+},
+{
+"text": "Q3 report",
+"lookup": true
+},
+{
+"text": "sam@madeup.example",
+"lookup": true
+},
+{
+"text": "@",
+"lookup": true
+},
+{
+"text": "\"blue teapot\"",
+"lookup": true
+},
+{
+"text": "“blue teapot”",
+"lookup": true
+},
+{
+"text": "'blue teapot'",
+"lookup": false
+},
+{
+"text": "10/12",
+"lookup": true
+},
+{
+"text": "1.5",
+"lookup": true
+},
+{
+"text": "1-2 days",
+"lookup": true
+},
+{
+"text": "3 - 4",
+"lookup": false
+},
+{
+"text": "v1.2.3",
+"lookup": true
+},
+{
+"text": "12345_",
+"lookup": false
+},
+{
+"text": "_12345",
+"lookup": false
+},
+{
+"text": "a_1",
+"lookup": true
+},
+{
+"text": "_1",
+"lookup": false
+},
+{
+"text": "1_",
+"lookup": false
+},
+{
+"text": "5²",
+"lookup": true
+},
+{
+"text": "²",
+"lookup": false
+},
+{
+"text": "m²",
+"lookup": false
+},
+{
+"text": "½",
+"lookup": false
+},
+{
+"text": "é5",
+"lookup": true
+},
+{
+"text": "٣٤٥٦٧",
+"lookup": true
+},
+{
+"text": "٣a",
+"lookup": true
+},
+{
+"text": "12,345",
+"lookup": false
+},
+{
+"text": "12345, please",
+"lookup": true
+},
+{
+"text": "$1,250.00",
+"lookup": true
+},
+{
+"text": "$ 1250",
+"lookup": false
+},
+{
+"text": "one/two",
+"lookup": false
+},
+{
+"text": "会議",
+"lookup": false
+},
+{
+"text": "会議3",
+"lookup": true
+},
+{
+"text": "whānau",
+"lookup": false
+},
+{
+"text": "R2",
+"lookup": true
+},
+{
+"text": "a 1",
+"lookup": false
+},
+{
+"text": "COVID-19",
+"lookup": false
+},
+{
+"text": "24/7",
+"lookup": true
+},
+{
+"text": "12345six",
+"lookup": true
+},
+{
+"text": "Ⅷ",
+"lookup": false
+},
+{
+"text": "1Ⅷ",
+"lookup": true
+},
+{
+"text": "á5",
+"lookup": false
+},
+{
+"text": "3.",
+"lookup": false
+},
+{
+"text": "budget.xlsx",
+"lookup": false
+}
+]

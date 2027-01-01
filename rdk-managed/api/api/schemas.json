@@ -1518,6 +1518,90 @@
       ],
       "type": "object"
     },
+    "reply.Search200": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.SearchResults"
+        },
+        "CacheControl": {
+          "enum": [
+            "no-store"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "CacheControl",
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.Search400": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.Search401": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.AWSRefusal"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.Search403": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.Search404": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.Search429": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.AWSRefusal"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.Search500": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
     "reply.Startup200": {
       "properties": {
         "Body": {
@@ -1981,6 +2065,23 @@
         },
         "Body": {
           "$ref": "#/$defs/schema.RestoredLabel"
+        }
+      },
+      "required": [
+        "Acct",
+        "Body"
+      ],
+      "type": "object"
+    },
+    "request.Search": {
+      "properties": {
+        "Acct": {
+          "maxLength": 64,
+          "pattern": "^[a-z0-9]{1,64}$",
+          "type": "string"
+        },
+        "Body": {
+          "$ref": "#/$defs/schema.SearchText"
         }
       },
       "required": [
@@ -3638,6 +3739,74 @@
       },
       "required": [
         "as"
+      ],
+      "type": "object"
+    },
+    "schema.SearchResult": {
+      "properties": {
+        "foundBy": {
+          "items": {
+            "enum": [
+              "words",
+              "meaning"
+            ],
+            "type": "string"
+          },
+          "maxItems": 2,
+          "minItems": 1,
+          "type": "array",
+          "uniqueItems": true
+        },
+        "messages": {
+          "items": {
+            "pattern": "^[a-z2-7]{26}$",
+            "type": "string"
+          },
+          "maxItems": 10,
+          "minItems": 1,
+          "type": "array"
+        },
+        "thread": {
+          "$ref": "#/$defs/schema.ListedThread"
+        }
+      },
+      "required": [
+        "thread",
+        "messages",
+        "foundBy"
+      ],
+      "type": "object"
+    },
+    "schema.SearchResults": {
+      "properties": {
+        "results": {
+          "items": {
+            "$ref": "#/$defs/schema.SearchResult"
+          },
+          "maxItems": 50,
+          "type": "array"
+        },
+        "searchedByMeaning": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "results",
+        "searchedByMeaning"
+      ],
+      "type": "object"
+    },
+    "schema.SearchText": {
+      "additionalProperties": false,
+      "properties": {
+        "text": {
+          "maxLength": 1000,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
       ],
       "type": "object"
     },

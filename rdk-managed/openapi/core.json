@@ -3945,6 +3945,102 @@
         ],
         "type": "object"
       },
+      "SearchResult": {
+        "description": "A thread that a search found",
+        "properties": {
+          "foundBy": {
+            "description": "`words` if a message has words of the text, and `meaning` if one is among the nearest to what the text means. A\nthread with only `meaning` may have nothing to do with it\n",
+            "examples": [
+              [
+                "words",
+                "meaning"
+              ]
+            ],
+            "items": {
+              "enum": [
+                "words",
+                "meaning"
+              ],
+              "type": "string"
+            },
+            "maxItems": 2,
+            "minItems": 1,
+            "type": "array",
+            "uniqueItems": true
+          },
+          "messages": {
+            "description": "The IDs of the messages that fit, the best first. There can be more than these",
+            "examples": [
+              [
+                "mfrggzdfmztwq2lknnwg23tpob"
+              ]
+            ],
+            "items": {
+              "pattern": "^[a-z2-7]{26}$",
+              "type": "string"
+            },
+            "maxItems": 10,
+            "minItems": 1,
+            "type": "array"
+          },
+          "thread": {
+            "$ref": "#/components/schemas/ListedThread"
+          }
+        },
+        "required": [
+          "thread",
+          "messages",
+          "foundBy"
+        ],
+        "type": "object"
+      },
+      "SearchResults": {
+        "description": "What a search found",
+        "properties": {
+          "results": {
+            "description": "The best is first",
+            "examples": [
+              []
+            ],
+            "items": {
+              "$ref": "#/components/schemas/SearchResult"
+            },
+            "maxItems": 50,
+            "type": "array"
+          },
+          "searchedByMeaning": {
+            "description": "Whether the search by meaning worked. If not, only threads with the words are here, and the same search may find more\nlater\n",
+            "examples": [
+              true
+            ],
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "results",
+          "searchedByMeaning"
+        ],
+        "type": "object"
+      },
+      "SearchText": {
+        "additionalProperties": false,
+        "description": "A search",
+        "properties": {
+          "text": {
+            "description": "What to look for, in any words. Something else than space has to be in it",
+            "examples": [
+              "the quote for the roof"
+            ],
+            "maxLength": 1000,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "type": "object"
+      },
       "SenderKind": {
         "description": "What sort of sender a message has. It is a guess, by its type or by a rule, and `unknown` may well be a person. For a\nthread, it is that of the newest message that came in\n",
         "enum": [
@@ -5841,6 +5937,74 @@
           }
         ],
         "summary": "Changes a rule, turns it on or off, or moves it in its list",
+        "tags": [
+          "client"
+        ]
+      }
+    },
+    "/v1/accounts/{acct}/search": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/Account"
+        }
+      ],
+      "post": {
+        "description": "Gives up to 50, the best first, and there is no next page: to find others, look for something else. Threads in trash or\nspam are left out.\n\nIf the text has a code, an address or something in double quotes, the words count for more. A phrase in quotes isn't\nalways found as a whole.\n\nBy meaning, there is always something that is nearest, however far off it is. So a search can have results when nothing\nfits, and `foundBy` says which of them don't have the words.\n\nA new message can be found a little after it is stored, mostly within seconds. An account with no messages has no\nresults, and one that isn't the caller's gets a 404. Nothing is changed or kept.\n",
+        "operationId": "search",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SearchText"
+              }
+            }
+          },
+          "description": "What to look for",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchResults"
+                }
+              }
+            },
+            "description": "What was found, with each thread as it is now",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoLogin"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooMany"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failed"
+          }
+        },
+        "security": [
+          {
+            "login": [
+              "api"
+            ]
+          }
+        ],
+        "summary": "Finds threads by the words in their messages, and by what those mean",
         "tags": [
           "client"
         ]
