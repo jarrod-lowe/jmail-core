@@ -417,8 +417,9 @@ func TestAMessageWithEveryKeyIsASmallChange(t *testing.T) {
 	w.commit(m)
 	requests := w.table.Requests()
 	items := requests[len(requests)-1].Body["TransactItems"].([]any)
-	// The log, message, place in the thread and thread, 12 keys, PREP, and for each of 3 lists 2 rows and 2 months.
-	if len(items) > 4+12+1+12 {
+	// The log, message, place in the thread and thread, 12 keys, PREP, the day's vectors, and for each of 3 lists 2 rows and
+	// 2 months.
+	if len(items) > 4+12+1+1+12 {
 		data, _ := json.Marshal(items)
 		t.Errorf("the change has %d items, of %d bytes", len(items), len(data))
 	}
