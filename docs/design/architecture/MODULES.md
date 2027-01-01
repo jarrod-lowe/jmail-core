@@ -52,8 +52,10 @@ that runs a module by name.
 | `message` | `message` | What every message has: `type`, `subject`, `text`, [`senderKind`](ORGANISING.md#who-sent-it-and-what-its-about), which is `unknown` if nothing says, `hasFile`, `arrived` (a date), `incoming`, whether it came to you and isn't one of yours, [`suspect` and `automatic`](TYPE-CONTRACT.md#variables), and `canSummarise`, which [its type says](TYPE-CONTRACT.md#1-registration). **`from` and [`domains`](#the-senders-domains) only if the sender is verified.** `claimedFrom` and `claimedDomains` whoever sent it. [`to` and `toCount`](#who-a-message-is-to). `thread`, the ID of the thread it is in, missing until a rule has joined it to one. [`joinThread`](RULES.md#joining-a-thread) changes it. For one of yours, `wantedThread`, [the thread it asks for](RULES.md#after-you-save-or-send). [Before a message goes](RULES.md#before-a-message-goes), it has no sender, `text` is only what you wrote, and there are `sendAnyway` and `held` |
 | `contacts` | `email`, an address of any kind, or a list of them | `id`, `count`, and `labels`, those on the [contact](ORGANISING.md#contacts) it belongs to. [With a list](#who-a-message-is-to), for all of them together |
 | `findThread` | `message` | The best thread for the message: `thread`, where [the message's keys](TYPE-CONTRACT.md#how-core-finds-the-thread) lead, or a new one. `youWrote`, if that thread holds a message you sent. `inSpam`, only with a new one: the thread in `spam` that they lead to, if they do |
-| `thread` | `thread` | [That thread](#looking-at-a-thread) as things stand now: `id`, its ID, to compare with that of one you picked; `isNew`; `place`, missing until a new one is given one; `labels`, those on it; `hasUnread`, whether anything in it is [unread](DATA-MODEL.md#read-state), and `hasOpen`, whether anything is still [to be done](ORGANISING.md#messages-to-be-done), this message aside; `onlyFrom`, the address that [all its incoming mail](DATA-MODEL.md#trash-spam-and-new-mail) is from, if that is one, is verified, is of the same kind as this message's, and doesn't differ from that in capitals alone; `timer`, when [its timer](RULES.md#timers) comes; and `next`, where it goes then (6.25). The last two are missing if there is no timer, and [once a rule has moved it](RULES.md#moving-a-thread-cancels-its-timer) |
-| `dates` | `from`, a date or a moment, and `plusDays`, `plusHours` or `daysBefore`. To limit a date, `now`, and perhaps `within` | `day`, the date that comes to, in the account's time zone. `time`, the moment, if `from` is one. With `now`, [neither unless it is ahead and not too far](RULES.md#timers) |
+| `thread` | `thread` | [That thread](#looking-at-a-thread) as things stand now: `id`, its ID, to compare with that of one you picked; `isNew`; `place`, missing until a new one is given one; `labels`, those on it; `hasUnread`, whether anything in it is [unread](DATA-MODEL.md#read-state), and `hasOpen`, whether anything is still [to be done](ORGANISING.md#messages-to-be-done), this message aside; `onlyFrom`, the address that [all its incoming mail](DATA-MODEL.md#trash-spam-and-new-mail) is from, if that is one, is verified, is of the same kind as this message's, and doesn't differ from that in capitals alone; and `timer`, which is `true` if it has [a timer](RULES.md#timers), and missing if not or [once a rule has moved it](RULES.md#moving-a-thread-cancels-its-timer) (6.20). [What is in that](#timer) has a module of its own |
+| [`timer`](#timer) (6.20) | `thread` | That thread's [timer](RULES.md#timers): `at`, `by`, and each value that it was given, under its own name |
+| [`times`](#times) (6.20) | `from`, a moment, `timeZone`, and perhaps `plusDays`, `plusHours` and `atHour` | `time`, the moment that comes to |
+| [`account`](#account) (6.20) | – | `timeZone` and `dayStartsAt` |
 | `taggedThread`, later | `key`, a [tag of your own](RULES.md#tags), and `value` | `thread` |
 
 - **They work as a plugin does,** with the same manifest and checks. But they are core's own code, and may ask it more.
@@ -90,6 +92,41 @@ surely from `notifications@github.com`. **Any value that isn't sure is missing.*
 - **A stranger can write a title, a comment, or the name of a branch.** So a link is always made from what GitHub itself puts at
   the two ends of the subject, or is that to a run in the same repository, less all that GitHub adds to it. What a comment says
   is never a `result`.
+
+### Timer
+
+**`run timer` gives what is in a thread's timer** (the owner, 2027-01-02): `at`, when it comes; `by`, who set it, as `you` or `rule:`
+and the rule's ID, like [`trigger.movedBy`](RULES.md#order-and-stop); and all that whoever set it gave it, under the same names. So
+`setTimer … what="newsletter"` is later `timer.what`.
+
+- **With no timer, it gives nothing.** What is there is as [the rules above have left it](RULES.md#moving-a-thread-cancels-its-timer),
+  but [when its time comes](RULES.md#when-its-time-comes) it is the one that came.
+- **Any name can be asked for,** as the module's manifest can't know them. One that isn't there is missing.
+- **It looks at a thread like `thread` does,** so the same [limits](#looking-at-a-thread) hold.
+
+### Times
+
+**`run times` works out a moment from another,** so that this is the one place that knows of days, hours and time zones (the owner,
+2027-01-02). It starts at `from`, and then, in this order:
+
+| | Does | Can be |
+| --- | --- | --- |
+| `plusDays` | Goes that many days on, to the same time by the clock | A whole number. One less than 0 goes back |
+| `plusHours` | Goes that many hours on | The same |
+| `atHour` | Goes to the start of that hour, on the day that it is by then | 0 to 23 |
+
+- **`timeZone` has to be given,** by a name such as `Pacific/Auckland`, as the days are those of that zone. The module asks nobody,
+  not even for the account's own.
+- **A day is a day also when the clocks change,** and not 24 hours. An hour that the clock skips that day is the one after it.
+- **If anything isn't as it should be, it gives nothing,** and so a `setTimer` with it is skipped.
+- **This replaces the module `dates`,** which was designed and never built. What that had to [limit a stranger's
+  date](RULES.md#timers) comes with the first module that reads one from a message.
+
+### Account
+
+**`run account` gives what the account prefers:** `timeZone`, and `dayStartsAt`, [the hour when a day
+starts](ORGANISING.md#when-a-day-starts) (the owner, 2027-01-02). They are the same for every account, until there are settings.
+[Startup](PROTOCOL.md#calls) gives clients the same two, and nothing else in core has them.
 
 ### Looking at a thread
 

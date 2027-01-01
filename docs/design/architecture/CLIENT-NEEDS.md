@@ -32,11 +32,11 @@ what. **Designed** means another page says how. **Proposed** means it was missin
 | Move a thread, or many, in one call | `place` in `threads:modify` | Built, for up to 100 | 5 |
 | Move a thread without hiding a reply that came meanwhile | [`arrived`](ORGANISING.md#moving-a-thread-that-has-just-changed) | Built | 5 |
 | Undo a move | The opposite change, with the timer that the thread had, as [a move cancels it](RULES.md#moving-a-thread-cancels-its-timer), and with `read` as false if it was unread, as [a rule can mark it](RULES.md#after-a-thread-moves) (6.26) | Built | 5, 6 |
-| Set, change or clear a thread's timer, alone or with a move | `timer` and `clearTimer` in `threads:modify`. [**A move without one cancels it**](RULES.md#moving-a-thread-cancels-its-timer) | Built (6.12), for days. [Rules](RULES.md#when-its-time-comes) bring it back (6.25) | 6 |
+| Set, change or clear a thread's timer, alone or with a move | `timer` and `clearTimer` in `threads:modify`. [**A move without one cancels it**](RULES.md#moving-a-thread-cancels-its-timer) | Built (6.12), for any time since 6.20. [Rules](RULES.md#when-its-time-comes) bring it back (6.25) | 6 |
 | Leave some for later | `leftAt` | [Proposed](#left-for-later) | 10 |
 | **Keep track of threads** | | | |
 | Know which places there are, and how to show them | `places` in startup, with [the words](PROTOCOL.md#languages) | Built | 5 |
-| List a place, with the day each thread comes back, and why one did | `timer` on the thread, and [the place's entry](ORGANISING.md#places) | Built | 5, 6 |
+| List a place, with when each thread comes back, and why one did | `timer` on the thread, and [the place's entry](ORGANISING.md#places) | Built | 5, 6 |
 | Ask now and then whether a thread is still wanted | `at` and `keptAt`, on [the place's entry](ORGANISING.md#places) | Designed | 10 |
 | Know what is to be done, such as a next step, and how many more there are, and mark one done | [`open`](ORGANISING.md#messages-to-be-done) on the thread, `messages:modify` | Designed | 11 |
 | Know what someone is asking | The preview for now, and `ask` later | [Put off](#what-someone-is-asking) | Later |
@@ -56,7 +56,7 @@ what. **Designed** means another page says how. **Proposed** means it was missin
 | Leave mail out of summaries, or give it a summary of the user's own | [Summaries by rule](RULES.md#summaries) | Designed | 7 |
 | Archive, file or mark mail read by rule, and know which rule did it | [Your rules](RULES.md#when-your-rule-moves-a-thread) | Built (6.14) | 6 |
 | Send messages like one to a thread the user picks | [Joining a thread](RULES.md#joining-a-thread) | Designed | 6 |
-| Archive a thread by rule after an hour, say, or bring it back on a date in the message, and know when | [Timers](RULES.md#timers) | Designed | 6 |
+| Archive a thread by rule after an hour, say, or bring it back on a date in the message, and know when | [Timers](RULES.md#timers) | Built (6.20), but for the date, which needs a module that reads it | 6 |
 | Add a next step or note by rule, or [finish one](RULES.md#finishing-messages), and know which rule did | [Adding a message](RULES.md#adding-a-message) | Designed | 11 |
 | List, edit, move, turn off and delete the rules of each trigger, and know which always run, and which jmail stopped and why | [Order](RULES.md#order-and-stop), [`enabled` and `problem`](RULES.md#turning-a-rule-off), [after everything](RULES.md#after-everything) | Built (6.14) for mail that arrives | 6, 9 |
 | Know which starting rules are new or changed, take or keep each, and put one back | [`GET /v1/default-rules`](RULES.md#when-starting-rules-change), its version in startup, and `from` when a rule is added or changed | Built (6.23) | 6 |
