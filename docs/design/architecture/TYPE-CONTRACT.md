@@ -65,16 +65,16 @@ before core drops a [variable](#variables) that it doesn't know.)
     "en": {
       "name": "Email",
       "count": "{count, plural, one {# email} other {# emails}}",
-      "about": "What the email says that other messages don't have.",
-      "variable.scan": "spam and virus check",
-      "about.variable.scan": "What the check for spam and viruses found.",
+      "about": "Gives what only an email has: its mailing list, and what the checks for spam and viruses found.",
+      "variable.scan": "scan",
+      "about.variable.scan": "What the checks for spam and viruses found. It is unsure if they couldn't tell, and unchecked if one didn't work.",
       "variable.scan.clean": "clean",
       "variable.scan.spam": "spam",
       "variable.scan.virus": "virus",
-      "variable.scan.unsure": "not sure",
-      "variable.scan.unchecked": "couldn't be checked",
-      "variable.list": "mailing list",
-      "about.variable.list": "The mailing list that the email came through."
+      "variable.scan.unsure": "unsure",
+      "variable.scan.unchecked": "unchecked",
+      "variable.list": "list",
+      "about.variable.list": "The ID of the mailing list that it says it is from, such as club.example.com. Missing if it isn't from one."
     }
   }
 }
