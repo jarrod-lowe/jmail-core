@@ -22,6 +22,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/jarrod-lowe/jmail-core/contract"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/byaddress"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/chunks"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/commit"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/files"
@@ -98,6 +99,13 @@ func (i *Intake) Commit(ctx context.Context, listeners commit.Listeners, of cont
 	// Before the transaction, so that no message can be there that couldn't be stored again after a restore.
 	if err := d.keepEnvelope(ctx); err != nil {
 		return Committed{}, err
+	}
+	// After the envelope, as whoever removes these rows finds them by the addresses in it. And before the transaction, so
+	// that no message is there without them.
+	if stored == nil {
+		if err := byaddress.Add(ctx, i.dynamo, i.table, i.account, d.message, d.kept, e, d.vectors); err != nil {
+			return Committed{}, err
+		}
 	}
 	committed := Committed{MessageID: d.message}
 	err = commit.New(i.dynamo, i.table, i.account, listeners).Do(ctx, func(ctx context.Context, tx *commit.Tx) error {

@@ -15,7 +15,7 @@ import (
 )
 
 // Table is a stand-in for DynamoDB that keeps rows. It has one table, whatever name it is asked for. It knows
-// GetItem, BatchGetItem, Query, PutItem, TransactWriteItems and Scan (for tests to look at everything), and only the
+// GetItem, BatchGetItem, Query, PutItem, BatchWriteItem (to put rows), TransactWriteItems and Scan (for tests to look at everything), and only the
 // expressions that core sends: the test fails if it gets any other.
 type Table struct {
 	*Server
@@ -70,6 +70,8 @@ func (t *Table) Answer(r Request) (int, string) {
 		}
 		t.rows[keyOf(item)] = item
 		return reply(row{})
+	case "BatchWriteItem":
+		return t.putBatch(r)
 	case "Scan":
 		items := []row{}
 		for _, item := range t.rows {
@@ -91,7 +93,12 @@ func (t *Table) batch(r Request) (int, string) {
 			return t.unknown("a read that isn't strongly consistent")
 		}
 		items := []row{}
+		asked := map[string]bool{}
 		for _, key := range ask["Keys"].([]any) {
+			if asked[keyOf(key)] { // DynamoDB takes each key once
+				return refuse("ValidationException", nil)
+			}
+			asked[keyOf(key)] = true
 			item, ok := t.rows[keyOf(key)]
 			if !ok {
 				continue
@@ -117,6 +124,33 @@ func (t *Table) batch(r Request) (int, string) {
 		found[table] = items
 	}
 	return reply(row{"Responses": found, "UnprocessedKeys": row{}})
+}
+
+// putBatch answers a write of whole rows to one table.
+func (t *Table) putBatch(r Request) (int, string) {
+	for _, v := range r.Body["RequestItems"].(row) {
+		writes := v.([]any)
+		keys := map[string]bool{}
+		items := make([]row, len(writes))
+		for i, write := range writes {
+			put, ok := write.(row)["PutRequest"].(row)
+			if !ok {
+				return t.unknown("a write in a batch that isn't a put")
+			}
+			items[i] = put["Item"].(row)
+			keys[keyOf(items[i])] = true
+			if pk := items[i]["PK"].(row)["S"].(string); len(pk) > 2048 {
+				return refuse("ValidationException", nil)
+			}
+		}
+		if len(writes) == 0 || len(writes) > 25 || len(keys) < len(writes) {
+			return refuse("ValidationException", nil)
+		}
+		for _, item := range items {
+			t.rows[keyOf(item)] = item
+		}
+	}
+	return reply(row{"UnprocessedItems": row{}})
 }
 
 // query answers a read of one partition, in order, up to the limit if there is one.

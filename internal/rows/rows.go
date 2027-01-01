@@ -210,6 +210,20 @@ func RuleKey(account, rule string) Item {
 	return Item{PK: Text(RulesPartition(account)), SK: Text(rule)}
 }
 
+// longAddress is the most bytes of an address that a key has as they are. DynamoDB takes 2,048 for the whole key.
+const longAddress = 1024
+
+// AddressPartition is the partition key of the messages to and from an address. Their sort keys are
+// their positions, a # and the hash of the envelope. A very long address is hashed. No kind has a colon in it, so nobody can
+// make up another address with the same key.
+func AddressPartition(account, kind, value string) string {
+	if len(value) > longAddress {
+		hash := sha256.Sum256([]byte(value))
+		kind, value = kind+":sha256", hex.EncodeToString(hash[:])
+	}
+	return "A#" + account + "#AD#" + kind + "#" + value
+}
+
 // PrepKey is the key of the row that says which files were promised for a message.
 func PrepKey(account, message string) Item {
 	return Item{PK: Text("A#" + account + "#PREP"), SK: Text(message)}
