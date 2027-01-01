@@ -69,7 +69,11 @@ func TestTheChecksKnowWhatThereIs(t *testing.T) {
 			t.Errorf("the %s are %q, and the checks know %q", what, there, known)
 		}
 	}
-	same("actions", slices.Collect(maps.Keys(ownrules.Actions)), slices.Collect(maps.Keys(actions)))
+	known := map[string]ownrules.Does{}
+	for _, action := range ownrules.Actions {
+		known[action.Name] = action
+	}
+	same("actions", slices.Collect(maps.Keys(known)), slices.Collect(maps.Keys(actions)))
 
 	// Between them, these messages have every value.
 	w := newWorld(t)
@@ -121,7 +125,11 @@ func TestTheChecksKnowWhatThereIs(t *testing.T) {
 	}
 	joined, err := (&placing{thread: "a"}).join(t.Context(), "", rules.Values{})
 	w.must(err)
-	same("values of joinThread", slices.Collect(maps.Keys(ownrules.Actions["joinThread"].Gives)), slices.Collect(maps.Keys(joined)))
+	var joins []string
+	for _, v := range known["joinThread"].Gives {
+		joins = append(joins, v.Key)
+	}
+	same("values of joinThread", joins, slices.Collect(maps.Keys(joined)))
 }
 
 // "A rule that archives" in the checks of architecture/README.md. The part about an offline move is in the package modify.

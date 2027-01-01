@@ -27,9 +27,6 @@ import (
 // Arrives is the trigger of the rules for a message that arrives.
 const Arrives = "message.arrives"
 
-// triggers are those that there are so far, in the order that they are shown.
-var triggers = []string{Arrives}
-
 // The names of the parts of the rows.
 const (
 	order = "order" // the IDs of the rules of each trigger, in the order that they run
@@ -109,8 +106,9 @@ func Read(ctx context.Context, client *dynamodb.Client, table, account string) (
 	if i >= 0 {
 		meta = stored[i]
 	}
-	lists := make([]List, len(triggers))
-	for i, when := range triggers {
+	lists := make([]List, len(Events))
+	for i, event := range Events {
+		when := event.When
 		found := startingFor(when)
 		if meta != nil {
 			found = inOrder(ctx, meta, stored, when)

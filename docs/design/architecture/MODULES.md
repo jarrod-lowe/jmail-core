@@ -37,6 +37,9 @@ that runs a module by name.
 - **A module that only works on what it is given has a package of its own** beside `manifest`, as `github` has. It needs none
   of core's storage. Core gives it the parts that its manifest [`reads`](#the-manifest), and [keeps what it
   gave](#keeping-results).
+- **Clients get it too,** with names and explanations in [`GET /v1/rule-parts`](RULES.md#what-a-rule-can-be-made-of) (6.27). Those of
+  core's own modules are in `internal/kernel/ownrules/parts.json`, and a test fails if one is missing. An entry there, and one in the
+  list of [an event](RULES.md#what-a-rule-can-be-made-of), are all that a new module needs besides its own code.
 - **A module in another repo is for later.** It will send the same manifest, as [below](#the-manifest), and its entry will
   call its Lambda.
 
@@ -179,7 +182,8 @@ hash, so that it fits (proposed).
 
 **So far** (5.8) core's own modules have `module`, `contractVersion`, `version`, `args` and `variables`, and:
 
-- **`call` and `words` are left out,** as nothing uses them yet.
+- **`call` and `words` are left out,** as nothing uses them yet. A module of another repo will need `words` for [`GET
+  /v1/rule-parts`](RULES.md#what-a-rule-can-be-made-of).
 - **`reads` is there for a module that gets no more than those parts of the message,** as `github` does. They can be `subject`,
   `text`, which is without quotes and signatures, and `html`. The three that work inside core have none. Core has read the
   message's `content.json` by then, to check it, so this reads nothing more. That `reads` is left out is **superseded**.
@@ -369,7 +373,8 @@ merges that (proposed). It isn't in SSM, which [holds only addresses](README.md#
 - **Rules that use it keep their `enabled`,** and the API shows [`moduleOff`](RULES.md#turning-a-rule-off). They can
   be edited, moved, turned on or off and deleted as usual, as core still has the manifest to check them against.
 - **If it is removed altogether,** its rules can still be turned off, moved, deleted, or edited to take out that `run`.
-- **`GET /modules` lists them all,** with their values and arguments, and which are off.
+- **`GET /v1/rule-parts` [lists them all](RULES.md#what-a-rule-can-be-made-of),** with their values and arguments (6.27). It is to say
+  which are off once one can be. It **supersedes** `GET /modules`, which covered only modules and was never built.
 
 ## Later: patterns of your own
 

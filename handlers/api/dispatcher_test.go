@@ -31,6 +31,7 @@ const (
 	postRestore    = "POST /v1/accounts/{acct}/labels:restore"
 	getRules       = "GET /v1/accounts/{acct}/rules"
 	getDefaults    = "GET /v1/default-rules"
+	getRuleParts   = "GET /v1/rule-parts"
 	postRule       = "POST /v1/accounts/{acct}/rules"
 	patchRule      = "PATCH /v1/accounts/{acct}/rules/{rule}"
 	removeRule     = "DELETE /v1/accounts/{acct}/rules/{rule}"
@@ -52,7 +53,7 @@ func claims() map[string]string {
 // send makes a request, with a path and a query that are good for its route.
 func send(t *testing.T, caller limits.Limits, route string, token map[string]string) apitest.Reply {
 	t.Helper()
-	return sendWith(t, caller, route, map[string]string{getThreads: "list=inbox", getWords: "lang=mi"}[route], token)
+	return sendWith(t, caller, route, map[string]string{getThreads: "list=inbox", getWords: "lang=mi", getRuleParts: "lang=mi"}[route], token)
 }
 
 func sendWith(t *testing.T, caller limits.Limits, route, query string, token map[string]string) apitest.Reply {
@@ -113,6 +114,8 @@ func sendHeaders(
 		postRestore: apitest.Route(t, "api", "restoreLabel", h.RestoreLabel, httpapi.Parameter{Name: "acct", In: "path", Field: "Acct"}),
 		getRules:    apitest.Route(t, "api", "listRules", h.ListRules, httpapi.Parameter{Name: "acct", In: "path", Field: "Acct"}),
 		getDefaults: apitest.Route(t, "api", "listDefaultRules", h.ListDefaultRules),
+		getRuleParts: apitest.Route(t, "api", "listRuleParts", h.ListRuleParts,
+			httpapi.Parameter{Name: "lang", In: "query", Field: "Lang"}, httpapi.Parameter{Name: "If-None-Match", In: "header", Field: "IfNoneMatch"}),
 		postRule: apitest.Route(t, "api", "createRule", h.CreateRule,
 			httpapi.Parameter{Name: "acct", In: "path", Field: "Acct"}, httpapi.Parameter{Name: "Idempotency-Key", In: "header", Field: "IdempotencyKey"}),
 		patchRule: apitest.Route(t, "api", "changeRule", h.ChangeRule,
@@ -146,7 +149,7 @@ func sendHeaders(
 	if err != nil {
 		t.Fatal(err)
 	}
-	return apitest.Reply{Status: reply.StatusCode, ContentType: reply.Headers["content-type"], CacheControl: reply.Headers["cache-control"], Body: reply.Body}
+	return apitest.Reply{Status: reply.StatusCode, ContentType: reply.Headers["content-type"], CacheControl: reply.Headers["cache-control"], ETag: reply.Headers["etag"], Body: reply.Body}
 }
 
 // API Gateway refuses these before the function gets them. The function has to refuse them too, in case a route loses
