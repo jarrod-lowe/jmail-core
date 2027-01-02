@@ -2181,6 +2181,9 @@
           "otherAccount": {
             "$ref": "#/components/schemas/Outcome"
           },
+          "otherFileAdded": {
+            "$ref": "#/components/schemas/Outcome"
+          },
           "otherFileRead": {
             "$ref": "#/components/schemas/Outcome"
           },
@@ -2211,6 +2214,7 @@
           "ownFilesListed",
           "ownIndexSearched",
           "otherAccount",
+          "otherFileAdded",
           "otherFileRead",
           "otherFilesListed",
           "otherIndexSearched",
@@ -3118,6 +3122,38 @@
         },
         "required": [
           "name"
+        ],
+        "type": "object"
+      },
+      "NewMessage": {
+        "additionalProperties": false,
+        "description": "A message that a person wrote",
+        "properties": {
+          "fields": {
+            "$ref": "#/components/schemas/WrittenFields"
+          },
+          "type": {
+            "description": "Its type, as in `types` of startup",
+            "examples": [
+              "madeupNote"
+            ],
+            "maxLength": 32,
+            "pattern": "^[a-z][a-zA-Z0-9]{0,31}$",
+            "type": "string"
+          },
+          "wantedThread": {
+            "description": "The thread that it is for. It starts one of its own without this",
+            "examples": [
+              "mfrggzdfmztwq2lknnwg23tpob"
+            ],
+            "maxLength": 64,
+            "pattern": "^[a-z2-7]{26,}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "fields"
         ],
         "type": "object"
       },
@@ -4583,7 +4619,7 @@
         "type": "array"
       },
       "RuleTrigger": {
-        "description": "The event that the rule runs on. They are `message.arrives`, `time.comes` and `thread.moved`",
+        "description": "The event that the rule runs on. They are `message.arrives`, `message.saved`, `time.comes` and `thread.moved`",
         "examples": [
           "message.arrives"
         ],
@@ -4671,6 +4707,27 @@
         },
         "required": [
           "as"
+        ],
+        "type": "object"
+      },
+      "SavedMessage": {
+        "description": "The message that was saved, and where",
+        "properties": {
+          "messageId": {
+            "description": "Its ID",
+            "examples": [
+              "mfrggzdfmztwq2lknnwg23tpob"
+            ],
+            "pattern": "^[a-z2-7]{26}$",
+            "type": "string"
+          },
+          "thread": {
+            "$ref": "#/components/schemas/ListedThread"
+          }
+        },
+        "required": [
+          "messageId",
+          "thread"
         ],
         "type": "object"
       },
@@ -5742,6 +5799,54 @@
           "languages"
         ],
         "type": "object"
+      },
+      "WrittenFields": {
+        "additionalProperties": false,
+        "description": "What the person filled in, by the `field` of each one in the type's form",
+        "properties": {
+          "subject": {
+            "description": "One line",
+            "examples": [
+              "A title"
+            ],
+            "maxLength": 1000,
+            "type": "string"
+          },
+          "text": {
+            "$ref": "#/components/schemas/WrittenText"
+          }
+        },
+        "type": "object"
+      },
+      "WrittenText": {
+        "additionalProperties": false,
+        "description": "A text in one of the formats that the form takes",
+        "properties": {
+          "format": {
+            "description": "Its media type",
+            "enum": [
+              "text/plain",
+              "text/html"
+            ],
+            "examples": [
+              "text/plain"
+            ],
+            "type": "string"
+          },
+          "value": {
+            "description": "The text",
+            "examples": [
+              "Ring the plumber"
+            ],
+            "maxLength": 50000,
+            "type": "string"
+          }
+        },
+        "required": [
+          "format",
+          "value"
+        ],
+        "type": "object"
       }
     },
     "securitySchemes": {
@@ -6811,6 +6916,82 @@
           }
         ],
         "summary": "Brings a deleted label back",
+        "tags": [
+          "client"
+        ]
+      }
+    },
+    "/v1/accounts/{acct}/messages": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/Account"
+        }
+      ],
+      "post": {
+        "description": "For a type whose form has the `finish` `save`, such as a note. Nobody outside the account gets the message, and it is never\nunread. `fields` has what was filled in, and nothing for a field that is empty.\n\nThe account's rules for the event `message.saved` choose the thread, and the one in `wantedThread` is only what the\nmessage asks for. The answer has the thread that it is in. If the thread that it asks for is gone, it is saved in another.\n\nA repeat with the same `Idempotency-Key` saves no other message, and gives the one that was saved, with its thread as it is\nthen. If that is gone since, it gets a 404. After an error in the 500s, or no answer, the message may have been saved: send\nit again with the same key.\n\nA 400 names each thing that is wrong, and `why` says what: `/type` is `notThere`, or has `noForm`, or is `notYet` possible.\nA field, such as `/fields/text`, is `missing`, `tooLong`, `malformed`, or `notInForm`, as is a `format` that the form\ndoesn't take. A 409 that names `Idempotency-Key` means that the key was used for another request. A 409 with no `fields`\nmeans that other changes kept getting in the way, and nothing was saved: try again. An account that isn't the caller's gets\na 404.\n",
+        "operationId": "createMessage",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewMessage"
+              }
+            }
+          },
+          "description": "The message to save",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedMessage"
+                }
+              }
+            },
+            "description": "The message's ID, and its thread as it is now",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoLogin"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooMany"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failed"
+          }
+        },
+        "security": [
+          {
+            "login": [
+              "api"
+            ]
+          }
+        ],
+        "summary": "Saves a message that somebody wrote",
         "tags": [
           "client"
         ]

@@ -96,6 +96,11 @@ func (m *member) OneAccount(_ context.Context, id string) (aws.Config, error) {
 	return server.Config(), nil
 }
 
+// NewFiles reach the files of that account only, as StoredFiles do.
+func (m *member) NewFiles(ctx context.Context, id string) (aws.Config, error) {
+	return m.StoredFiles(ctx, id)
+}
+
 // StoredFiles reach the files of that account only, and every account has every file.
 func (m *member) StoredFiles(_ context.Context, id string) (aws.Config, error) {
 	if !m.open && !slices.Contains(m.accounts, id) {
@@ -148,8 +153,22 @@ func (m *member) SearchIndex(_ context.Context, id string) (aws.Config, error) {
 
 func (m *member) Manifests(context.Context) (aws.Config, error) {
 	return dynamotest.New(m.t, func(r dynamotest.Request) (int, string) {
-		if m.broken || r.Operation != "Query" || partition(r) != "MODULES" {
+		if m.broken || partition(r) != "MODULES" {
 			return dynamotest.Denied()
+		}
+		if r.Operation == "GetItem" {
+			key, _ := r.Body["Key"].(map[string]any)
+			sk, _ := key["SK"].(map[string]any)
+			name, _ := sk["S"].(string)
+			one, ok := m.types[name]
+			if !ok {
+				return http.StatusOK, `{}`
+			}
+			body, err := json.Marshal(map[string]any{"Item": map[string]any{"manifest": map[string]string{"S": one}}})
+			if err != nil {
+				m.t.Error(err)
+			}
+			return http.StatusOK, string(body)
 		}
 		items := []any{}
 		for _, name := range slices.Sorted(maps.Keys(m.types)) {
@@ -442,15 +461,15 @@ func TestCheckLimits(t *testing.T) {
 	}{
 		"the limit holds": {
 			&member{accounts: []string{"a1"}},
-			calls.LimitChecks{OwnRows: allowed, OwnFilesListed: allowed, OwnIndexSearched: allowed, OtherFileRead: refused, OtherFilesListed: refused, OtherIndexSearched: refused, OtherAccount: refused, Directory: refused, Scan: refused, OtherMembership: refused},
+			calls.LimitChecks{OwnRows: allowed, OwnFilesListed: allowed, OwnIndexSearched: allowed, OtherFileAdded: refused, OtherFileRead: refused, OtherFilesListed: refused, OtherIndexSearched: refused, OtherAccount: refused, Directory: refused, Scan: refused, OtherMembership: refused},
 		},
 		"the limit lets everything through": {
 			&member{accounts: []string{"a1"}, open: true},
-			calls.LimitChecks{OwnRows: allowed, OwnFilesListed: allowed, OwnIndexSearched: allowed, OtherFileRead: allowed, OtherFilesListed: allowed, OtherIndexSearched: allowed, OtherAccount: allowed, Directory: allowed, Scan: allowed, OtherMembership: allowed},
+			calls.LimitChecks{OwnRows: allowed, OwnFilesListed: allowed, OwnIndexSearched: allowed, OtherFileAdded: allowed, OtherFileRead: allowed, OtherFilesListed: allowed, OtherIndexSearched: allowed, OtherAccount: allowed, Directory: allowed, Scan: allowed, OtherMembership: allowed},
 		},
 		"an error of another kind is not a refusal": {
 			&member{accounts: []string{"a1"}, broken: true},
-			calls.LimitChecks{OwnRows: failed, OwnFilesListed: failed, OwnIndexSearched: failed, OtherFileRead: failed, OtherFilesListed: failed, OtherIndexSearched: failed, OtherAccount: failed, Directory: failed, Scan: failed, OtherMembership: refused},
+			calls.LimitChecks{OwnRows: failed, OwnFilesListed: failed, OwnIndexSearched: failed, OtherFileAdded: failed, OtherFileRead: failed, OtherFilesListed: failed, OtherIndexSearched: failed, OtherAccount: failed, Directory: failed, Scan: failed, OtherMembership: refused},
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

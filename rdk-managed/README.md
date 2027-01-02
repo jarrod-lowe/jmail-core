@@ -988,6 +988,7 @@ An API with a domain name answers at AWS's own address too, which its functions 
 - Call: `deleteLabel, DELETE /v1/accounts/{acct}/labels/{label}, to api, for a login to people with the scope api`
 - Call: `renameLabel, PATCH /v1/accounts/{acct}/labels/{label}, to api, for a login to people with the scope api`
 - Call: `restoreLabel, POST /v1/accounts/{acct}/labels:restore, to api, for a login to people with the scope api`
+- Call: `createMessage, POST /v1/accounts/{acct}/messages, to api, for a login to people with the scope api`
 - Call: `getContent, GET /v1/accounts/{acct}/messages/{message}/content/{version}, to api, for a login to people with the scope api`
 - Call: `modifyMessages, POST /v1/accounts/{acct}/messages:modify, to api, for a login to people with the scope api`
 - Call: `listRules, GET /v1/accounts/{acct}/rules, to api, for a login to people with the scope api`
@@ -1180,6 +1181,9 @@ Connects to:
 - files (s3-bucket)
   - Settings: `folder: mail`, `profile: read-only`
   - Receives: `FILES_BUCKET_ARN`, `FILES_BUCKET_NAME`
+- files (s3-bucket)
+  - Settings: `folder: mail`, `profile: add-only`
+  - Receives: `FILES_BUCKET_ARN`, `FILES_BUCKET_NAME`
 - live (live-updates)
   - Settings: `profile: send`
   - Receives: `LIVE_CHANNELS`, `LIVE_HOST`, `LIVE_URL`
@@ -1201,6 +1205,10 @@ invocation, and never those of its role, which can do all of the above:
 - manifests: What each type registered, to read, and nothing else. None of it is an account's
   - Allows, on main: `profile: read-only`, `rows: ["MODULES"]`
   - Allows, as every limit here does, the use of: embed, live, rerank
+- new-files: Adding files to one of the caller's accounts, and changing or reading none
+  - Allows, on files: `folder: mail/${account}`, `profile: add-only`
+  - Allows, as every limit here does, the use of: embed, live, rerank
+  - `${account}` is an id from the caller's own rows of main, which are read for each call: what follows `ACCT#` in the sort key, where the partition key is `LOGIN#${token.iss}#${token.sub}`
 - one-account: The rows of one of the caller's accounts, and nothing else
   - Allows, on main: `profile: read-write`, `rows: ["A#${account}#*"]`
   - Allows, as every limit here does, the use of: embed, live, rerank
@@ -1250,7 +1258,7 @@ Connected from:
 Connected from:
 
 - smoke (deploy-tests)
-  - Settings: `calls: ["getClient","startup","words","listThreads","getThread","getContent","linkFiles","modifyThreads","modifyMessages","search","listLabels","createLabel","renameLabel","deleteLabel","restoreLabel","listRules","listDefaultRules","listRuleParts","createRule","changeRule","deleteRule","listContacts","createContact","changeContact","deleteContact","findContact","checkLimits","checkAccountLimits","putMadeUpRows","putBrowserRows","resolveAddresses","putManifest","prepareMessage","commitMessage"]`
+  - Settings: `calls: ["getClient","startup","words","listThreads","getThread","getContent","linkFiles","modifyThreads","modifyMessages","createMessage","search","listLabels","createLabel","renameLabel","deleteLabel","restoreLabel","listRules","listDefaultRules","listRuleParts","createRule","changeRule","deleteRule","listContacts","createContact","changeContact","deleteContact","findContact","checkLimits","checkAccountLimits","putMadeUpRows","putBrowserRows","resolveAddresses","putManifest","prepareMessage","commitMessage"]`
 
 Published for other projects:
 
@@ -1318,6 +1326,8 @@ Connected from:
 
 - api (lambda)
   - Settings: `folder: mail`, `profile: read-only`
+- api (lambda)
+  - Settings: `folder: mail`, `profile: add-only`
 - enrich (lambda)
   - Settings: `folder: mail`, `profile: read-only`
 - ingest (lambda)
@@ -1525,7 +1535,7 @@ Connected from:
 Connects to:
 
 - core (http-api)
-  - Settings: `calls: ["getClient","startup","words","listThreads","getThread","getContent","linkFiles","modifyThreads","modifyMessages","search","listLabels","createLabel","renameLabel","deleteLabel","restoreLabel","listRules","listDefaultRules","listRuleParts","createRule","changeRule","deleteRule","listContacts","createContact","changeContact","deleteContact","findContact","checkLimits","checkAccountLimits","putMadeUpRows","putBrowserRows","resolveAddresses","putManifest","prepareMessage","commitMessage"]`
+  - Settings: `calls: ["getClient","startup","words","listThreads","getThread","getContent","linkFiles","modifyThreads","modifyMessages","createMessage","search","listLabels","createLabel","renameLabel","deleteLabel","restoreLabel","listRules","listDefaultRules","listRuleParts","createRule","changeRule","deleteRule","listContacts","createContact","changeContact","deleteContact","findContact","checkLimits","checkAccountLimits","putMadeUpRows","putBrowserRows","resolveAddresses","putManifest","prepareMessage","commitMessage"]`
   - Receives: `RDK_API_CORE_URL`
 - people (user-pool)
   - Settings: `test_login: tester`

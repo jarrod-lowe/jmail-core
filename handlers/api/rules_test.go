@@ -138,7 +138,7 @@ func TestRulesSayWhatIsWrong(t *testing.T) {
 			`[{"in":"body","name":"/id","why":"reserved"},{"in":"body","name":"/name","why":"empty"},` +
 				`{"in":"body","name":"/steps/0/args/thread","why":"malformed"},{"in":"body","name":"/steps/0/args/to","why":"unknownArgument"},` +
 				`{"in":"body","name":"/steps/0/args/place","why":"missing"},{"in":"body","name":"/position/after","why":"notThere"}]`},
-		"another event": {postRule, "k", strings.Replace(with(`{"stop":true}`), "message.arrives", "message.saved", 1), `[{"in":"body","name":"/when","why":"unknownEvent"}]`},
+		"another event": {postRule, "k", strings.Replace(with(`{"stop":true}`), "message.arrives", "message.sent", 1), `[{"in":"body","name":"/when","why":"unknownEvent"}]`},
 		"a change":      {patchRule, "", `{"steps":[{"run":"spam"}]}`, `[{"in":"body","name":"/steps/0/run","why":"unknownModule"}]`},
 
 		// These aren't what the document says, so they have no reason.
@@ -214,7 +214,7 @@ func TestTheMostRulesOfAnAccount(t *testing.T) {
 		}
 	}
 	isReply(t, "one more", ruleCall(t, w, postRule, "", "more", aRule("more", `{"at":"last"}`)), http.StatusConflict, `{"error":{"kind":"overQuota"}}`)
-	if ids := strings.Fields(order(t, w)); len(ids) != 198 || slices.Contains(ids, "more") { // and those for when time comes and a thread moves
+	if ids := strings.Fields(order(t, w)); len(ids) != 196 || slices.Contains(ids, "more") { // and those for what is saved, when time comes and a thread moves
 		t.Errorf("there are %d rules", len(ids))
 	}
 }

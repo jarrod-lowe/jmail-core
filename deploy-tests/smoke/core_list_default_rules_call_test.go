@@ -18,12 +18,14 @@ import (
 	"github.com/jarrod-lowe/jmail-core/rdk-managed/deploytest"
 )
 
+type defaultList struct {
+	When  string
+	Rules []map[string]any
+}
+
 type defaultRules struct {
 	Version string
-	Lists   []struct {
-		When  string
-		Rules []map[string]any
-	}
+	Lists   []defaultList
 }
 
 func listDefaultRules(t *testing.T) defaultRules {
@@ -40,10 +42,11 @@ func listDefaultRules(t *testing.T) defaultRules {
 // This needs no made-up rows, and so no account.
 func TestCoreListDefaultRules(t *testing.T) {
 	got := listDefaultRules(t)
-	if len(got.Lists) != 3 || got.Lists[0].When != "message.arrives" || got.Lists[1].When != "time.comes" || got.Lists[2].When != "thread.moved" {
-		t.Fatal("the lists aren't those of the three events")
+	if len(got.Lists) != 4 || got.Lists[0].When != "message.arrives" || got.Lists[1].When != "message.saved" ||
+		got.Lists[2].When != "time.comes" || got.Lists[3].When != "thread.moved" {
+		t.Fatal("the lists aren't those of the four events")
 	}
-	if len(got.Lists[0].Rules) == 0 || len(got.Lists[1].Rules) == 0 || len(got.Lists[2].Rules) == 0 {
+	if len(got.Lists[0].Rules) == 0 || len(got.Lists[1].Rules) == 0 || len(got.Lists[2].Rules) == 0 || len(got.Lists[3].Rules) == 0 {
 		t.Error("an event has no default rules")
 	}
 }

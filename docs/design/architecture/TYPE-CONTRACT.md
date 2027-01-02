@@ -574,7 +574,6 @@ that yet for another repo's queue,** so only core's own queues get events so far
 | --- | --- |
 | `account.created`, `account.deleted` | A type that keeps account data |
 | `type.settingsChanged` | RSS, to update its schedules |
-| `message.saved` | [The rules for what you save](RULES.md#after-you-save-or-send). Only for a type that saves. The message has no thread yet |
 | `message.stored`, `message.contentChanged` | Core's indexing. `message.stored` is sent once a message is in a thread |
 | `thread.contentChanged` | Core's summaries. Sent whenever [`contentRev`](DATA-MODEL.md#commits) changes. **Not** sent for labels, read state or a new summary |
 | `action.requested` | The type that owns the action, such as `send`. The message is in its thread by then |

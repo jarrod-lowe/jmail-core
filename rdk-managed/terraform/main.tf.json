@@ -82,6 +82,51 @@
         },
         {
           "actions": [
+            "s3:AbortMultipartUpload"
+          ],
+          "effect": "Allow",
+          "resources": [
+            "${module.files.arn}/mail/*"
+          ]
+        },
+        {
+          "actions": [
+            "s3:PutObject"
+          ],
+          "conditions": [
+            {
+              "test": "Null",
+              "values": [
+                "false"
+              ],
+              "variable": "s3:if-none-match"
+            }
+          ],
+          "effect": "Allow",
+          "resources": [
+            "${module.files.arn}/mail/*"
+          ]
+        },
+        {
+          "actions": [
+            "s3:PutObject"
+          ],
+          "conditions": [
+            {
+              "test": "Bool",
+              "values": [
+                "false"
+              ],
+              "variable": "s3:ObjectCreationOperation"
+            }
+          ],
+          "effect": "Allow",
+          "resources": [
+            "${module.files.arn}/mail/*"
+          ]
+        },
+        {
+          "actions": [
             "dynamodb:BatchGetItem",
             "dynamodb:ConditionCheckItem",
             "dynamodb:GetItem",
@@ -451,6 +496,12 @@
           "scope": "${module.people.scopes[\"api\"]}"
         },
         "POST /v1/accounts/{acct}/labels:restore": {
+          "authorization": "JWT",
+          "function": "api",
+          "pool": "people",
+          "scope": "${module.people.scopes[\"api\"]}"
+        },
+        "POST /v1/accounts/{acct}/messages": {
           "authorization": "JWT",
           "function": "api",
           "pool": "people",

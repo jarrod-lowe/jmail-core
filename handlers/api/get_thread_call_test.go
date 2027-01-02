@@ -46,6 +46,10 @@ func (r *reader) StoredFiles(_ context.Context, id string) (aws.Config, error) {
 	return r.only(id, false)
 }
 
+func (r *reader) NewFiles(_ context.Context, id string) (aws.Config, error) {
+	return r.only(id, false)
+}
+
 func (r *reader) only(id string, rows bool) (aws.Config, error) {
 	if id != "a1" {
 		return aws.Config{}, limits.ErrRefused

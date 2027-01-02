@@ -174,14 +174,15 @@ func TestTheOrderAndWhatIsOff(t *testing.T) {
 	off, on := made("off"), made("on")
 	off.Enabled, on.Enabled = new(false), new(true)
 	other := made("other")
-	other.When = "message.saved" // no list has it, and nothing runs it
+	other.When = "message.sent" // no list has it, and nothing runs it
 	w.has(made("z"), off, on, other, made("a"))
 	if ids, _ := w.runs(); !slices.Equal(ids, []string{"z", "on", "a"}) {
 		t.Errorf("those that run are %q", ids)
 	}
 	lists, err := Read(t.Context(), w.client, "main", account)
-	if err != nil || len(lists) != 3 || lists[0].When != Arrives || len(lists[0].Rules) != 4 || lists[0].Rules[1].IsOn() ||
-		lists[1].When != TimeComes || lists[1].Rules != nil || lists[2].When != Moved || lists[2].Rules != nil {
+	if err != nil || len(lists) != 4 || lists[0].When != Arrives || len(lists[0].Rules) != 4 || lists[0].Rules[1].IsOn() ||
+		lists[1].When != Saved || lists[1].Rules != nil || lists[2].When != TimeComes || lists[2].Rules != nil ||
+		lists[3].When != Moved || lists[3].Rules != nil {
 		t.Errorf("the lists are %+v, with the error %v", lists, err)
 	}
 

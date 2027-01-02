@@ -15,16 +15,18 @@ import (
 // stepsOfEachRev has a hash of the steps of every version that a starting rule has had: the first is rev 1. A client goes by the
 // rev to see that the steps changed. So if you change the steps, raise the rule's rev and add a hash here, and leave the others.
 var stepsOfEachRev = map[string][]string{
-	"suspect-mail":     {"7dbe6fb2e26e7896"},
-	"github":           {"40dc3f7d0c91f58c"},
-	"blocked-senders":  {"8cc39dd393972f67"},
-	"replies-to-you":   {"d737df5ce440817b"},
-	"more-spam":        {"7f79b6acb8827135"},
-	"join":             {"a62206c9517fa1ec"},
-	"answers":          {"ed810d4a8caa1f02"},
-	"back-again":       {"cf495d55332fa429"},
-	"its-time":         {"a30edb541c9beacd", "9dd63438a18d5e62"},
-	"archived-is-read": {"55325701639afc5a"},
+	"suspect-mail":        {"7dbe6fb2e26e7896"},
+	"github":              {"40dc3f7d0c91f58c"},
+	"blocked-senders":     {"8cc39dd393972f67"},
+	"replies-to-you":      {"d737df5ce440817b"},
+	"more-spam":           {"7f79b6acb8827135"},
+	"join":                {"a62206c9517fa1ec"},
+	"answers":             {"ed810d4a8caa1f02"},
+	"back-again":          {"cf495d55332fa429"},
+	"where-you-wrote-it":  {"8045a99fefe12cd9"},
+	"new-thread-of-yours": {"d9297f6e2fe72588"},
+	"its-time":            {"a30edb541c9beacd", "9dd63438a18d5e62"},
+	"archived-is-read":    {"55325701639afc5a"},
 }
 
 func TestOtherStepsHaveAnotherRev(t *testing.T) {

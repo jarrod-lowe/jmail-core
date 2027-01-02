@@ -173,6 +173,14 @@ type ContactList struct {
 // What the contact is called, as plain text. Another can have the same name
 type ContactName string
 
+// CreateMessage200CacheControl is components.headers.NoStore.schema in the API's document.
+type CreateMessage200CacheControl string
+
+// The values of CreateMessage200CacheControl.
+const (
+	CreateMessage200CacheControlNoStore CreateMessage200CacheControl = "no-store"
+)
+
 // DefaultRule is components.schemas.DefaultRule in the API's document.
 //
 // One of the default rules, with its version
@@ -458,6 +466,7 @@ type LimitChecks struct {
 	OwnRows            Outcome `json:"ownRows"`
 	OwnFilesListed     Outcome `json:"ownFilesListed"`
 	OwnIndexSearched   Outcome `json:"ownIndexSearched"`
+	OtherFileAdded     Outcome `json:"otherFileAdded"`
 	OtherFileRead      Outcome `json:"otherFileRead"`
 	OtherFilesListed   Outcome `json:"otherFilesListed"`
 	OtherIndexSearched Outcome `json:"otherIndexSearched"`
@@ -809,6 +818,17 @@ type NewContact struct {
 // A label to make
 type NewLabel struct {
 	Name WantedLabelText `json:"name"`
+}
+
+// NewMessage is components.schemas.NewMessage in the API's document.
+//
+// A message that a person wrote
+type NewMessage struct {
+	// Its type, as in `types` of startup
+	Type string `json:"type"`
+	// The thread that it is for. It starts one of its own without this
+	WantedThread *string       `json:"wantedThread,omitzero"`
+	Fields       WrittenFields `json:"fields"`
 }
 
 // NewRule is components.schemas.NewRule in the API's document.
@@ -1238,7 +1258,7 @@ type RuleSteps []RuleStep
 
 // RuleTrigger is components.schemas.RuleTrigger in the API's document.
 //
-// The event that the rule runs on. They are `message.arrives`, `time.comes` and `thread.moved`
+// The event that the rule runs on. They are `message.arrives`, `message.saved`, `time.comes` and `thread.moved`
 type RuleTrigger string
 
 // RuleValue is components.schemas.RuleValue in the API's document.
@@ -1269,6 +1289,15 @@ type RuleWritten struct {
 	Yes *RulePhrase `json:"yes,omitzero"`
 	// The name of `false`, for `yesNo` and `any`
 	No *RulePhrase `json:"no,omitzero"`
+}
+
+// SavedMessage is components.schemas.SavedMessage in the API's document.
+//
+// The message that was saved, and where
+type SavedMessage struct {
+	// Its ID
+	MessageId string       `json:"messageId"`
+	Thread    ListedThread `json:"thread"`
 }
 
 // Search200CacheControl is components.headers.NoStore.schema in the API's document.
@@ -1599,3 +1628,33 @@ type WordsVersion struct {
 	// fills the gaps
 	Languages []string `json:"languages"`
 }
+
+// WrittenFields is components.schemas.WrittenFields in the API's document.
+//
+// What the person filled in, by the `field` of each one in the type's form
+type WrittenFields struct {
+	// One line
+	Subject *string      `json:"subject,omitzero"`
+	Text    *WrittenText `json:"text,omitzero"`
+}
+
+// WrittenText is components.schemas.WrittenText in the API's document.
+//
+// A text in one of the formats that the form takes
+type WrittenText struct {
+	// Its media type
+	Format WrittenTextFormat `json:"format"`
+	// The text
+	Value string `json:"value"`
+}
+
+// WrittenTextFormat is components.schemas.WrittenText.properties.format in the API's document.
+//
+// Its media type
+type WrittenTextFormat string
+
+// The values of WrittenTextFormat.
+const (
+	WrittenTextFormatTextPlain WrittenTextFormat = "text/plain"
+	WrittenTextFormatTextHtml  WrittenTextFormat = "text/html"
+)

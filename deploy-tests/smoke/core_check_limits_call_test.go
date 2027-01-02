@@ -35,6 +35,7 @@ func TestCoreCheckLimitsKeepsAccountsApart(t *testing.T) {
 		"ownFilesListed":   "allowed",
 		"ownIndexSearched": "allowed", // also while it has no index
 
+		"otherFileAdded":     "refused",
 		"otherFileRead":      "refused",
 		"otherFilesListed":   "refused",
 		"otherIndexSearched": "refused",

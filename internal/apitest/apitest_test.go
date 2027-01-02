@@ -106,7 +106,7 @@ func TestEveryCallFindsTheUntested(t *testing.T) {
 		return map[string]Reply{
 			"startup": {Status: http.StatusOK}, "search": {Status: http.StatusOK}, "words": {Status: http.StatusOK}, "listThreads": {Status: http.StatusOK},
 			"getThread": {Status: http.StatusOK}, "getContent": {Status: http.StatusOK},
-			"linkFiles": {Status: http.StatusOK}, "modifyThreads": {Status: http.StatusOK}, "modifyMessages": {Status: http.StatusOK}, "listRules": {Status: http.StatusOK}, "listDefaultRules": {Status: http.StatusOK}, "listRuleParts": {Status: http.StatusOK}, "checkLimits": {Status: http.StatusOK},
+			"linkFiles": {Status: http.StatusOK}, "modifyThreads": {Status: http.StatusOK}, "modifyMessages": {Status: http.StatusOK}, "createMessage": {Status: http.StatusOK}, "listRules": {Status: http.StatusOK}, "listDefaultRules": {Status: http.StatusOK}, "listRuleParts": {Status: http.StatusOK}, "checkLimits": {Status: http.StatusOK},
 			"listLabels": {Status: http.StatusOK}, "createLabel": {Status: http.StatusOK}, "renameLabel": {Status: http.StatusOK},
 			"deleteLabel": {Status: http.StatusNoContent}, "restoreLabel": {Status: http.StatusOK},
 			"createRule": {Status: http.StatusOK}, "changeRule": {Status: http.StatusOK}, "deleteRule": {Status: http.StatusOK},

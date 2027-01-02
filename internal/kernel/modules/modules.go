@@ -50,7 +50,7 @@ var SenderKinds = []string{
 // All are the modules that there are. In intake, the comment on each of Core's says what its values mean.
 var All = []Module{
 	{manifest.Manifest{
-		Module: "message", ContractVersion: manifest.Version, Version: 1,
+		Module: "message", ContractVersion: manifest.Version, Version: 2,
 		Args: []manifest.Arg{needs("message", manifest.Message)},
 		Variables: []manifest.Variable{
 			gives("incoming", manifest.YesNo), gives("suspect", manifest.YesNo), gives("automatic", manifest.YesNo),
@@ -58,6 +58,7 @@ var All = []Module{
 			gives("subject", manifest.Text), gives("from", manifest.Text), gives("domains", manifest.Texts),
 			gives("claimedFrom", manifest.Text), gives("claimedDomains", manifest.Texts),
 			gives("to", manifest.Texts), gives("toCount", manifest.Number), gives("thread", manifest.Thread),
+			gives("wantedThread", manifest.Thread),
 		},
 	}, Core.OfMessage, false},
 	{manifest.Manifest{

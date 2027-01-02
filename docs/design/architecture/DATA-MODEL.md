@@ -330,8 +330,8 @@ row and a month row for each list, and it removes `PREP`. If it joins a thread, 
 commit relies on each key and on the thread that it joins, so messages that arrive at once can't start a thread each. It
 doesn't check a thread that it didn't join, nor whether a message that reserved a key has changed, as it never does.
 Since 3.9 its row has the type's `audience`. Those stored before that have none, and all of them are made-up ones in
-test. **[Rules](RULES.md) choose the thread and the place,** but for a message of yours, which starts a thread in `inbox`
-until step 11.7. The rows of a thread in `inbox` are in the lists `inbox`, `all`, and `unread` if it is. The thread's row has
+test. **[Rules](RULES.md) choose the thread and the place,** but for a message of yours that its type took in, which starts a thread in
+`inbox`. The rows of a thread in `inbox` are in the lists `inbox`, `all`, and `unread` if it is. The thread's row has
 `youWrote` once the account has sent a message in it. The thread's ID is random, and not
 worked out from the message, so that an ID is never used again after its thread is deleted or merged. The price is that
 a message replayed after a restore gets a thread with a new ID. A repeated delivery writes the message, its thread,

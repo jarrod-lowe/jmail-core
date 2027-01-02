@@ -50,6 +50,11 @@ var Events = []Event{{
 	Modules: []string{"message", "contacts", "findThread", "thread", "timer", "times", "account", "github"},
 	Actions: []string{"joinThread", "moveThread", "labelThread", "unlabelThread", "setTimer", "setMessage"},
 }, {
+	When:    Saved,
+	Gives:   []manifest.Variable{gives("message", manifest.Message), gives(TriggerNow, manifest.Moment)},
+	Modules: []string{"message", "contacts", "thread", "timer", "times", "account"},
+	Actions: []string{"joinThread", "moveThread", "labelThread", "unlabelThread", "setTimer"},
+}, {
 	When:    TimeComes,
 	Gives:   []manifest.Variable{gives("thread", manifest.Thread), gives(TriggerNow, manifest.Moment)},
 	Modules: []string{"contacts", "thread", "timer", "times", "account"},
@@ -94,7 +99,7 @@ var Modules = func() []Does {
 }()
 
 // PartsWith are the Modules, and those of these types of message after them, and the Events with both. A message's type found
-// what its module gives before core had the message, so that one is for each event that a message can be asked about in.
+// what its module gives before core had the message, so that one is for a message that arrives.
 func PartsWith(types []contract.Manifest) ([]Does, []Event) {
 	allModules, events := slices.Clone(Modules), slices.Clone(Events)
 	for _, t := range types {
@@ -104,7 +109,7 @@ func PartsWith(types []contract.Manifest) ([]Does, []Event) {
 		}
 		allModules = append(allModules, Does{Name: m.Module, Takes: m.Args, Gives: m.Variables})
 		for i, e := range events {
-			if slices.Contains(e.Modules, "message") {
+			if e.When == Arrives { // for what somebody saves here, none of the type's code ran
 				events[i].Modules = append(slices.Clone(e.Modules), m.Module)
 			}
 		}

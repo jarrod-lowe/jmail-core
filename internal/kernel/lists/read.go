@@ -148,6 +148,20 @@ func Read(ctx context.Context, client *dynamodb.Client, table, account, list, be
 	return page, nil
 }
 
+// ReadThread gives what a list shows of one thread, as it is now.
+func ReadThread(ctx context.Context, client *dynamodb.Client, table, account, thread string) (Thread, error) {
+	reply, err := client.GetItem(ctx, &dynamodb.GetItemInput{
+		TableName: &table, Key: rows.ThreadKey(account, thread), ConsistentRead: aws.Bool(true),
+	})
+	if err != nil {
+		return Thread{}, fmt.Errorf("read a thread: %w", err)
+	}
+	if reply.Item == nil {
+		return Thread{}, errors.New("the thread isn't there")
+	}
+	return Show(account, reply.Item)
+}
+
 // Show gives what a list shows of a thread, from the parts of its row in Shown.
 func Show(account string, row rows.Item) (Thread, error) {
 	at, err := lastAt(row)

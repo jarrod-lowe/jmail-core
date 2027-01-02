@@ -89,9 +89,13 @@ var (
 
 // placed runs the rules. Whatever they do, the message has a thread after it, and that a place.
 func (d *delivery) placed(ctx context.Context, tx *commit.Tx, finder *threading.Finder) (*placing, error) {
-	p := &placing{delivery: d, tx: tx, event: ownrules.Arrives, finder: finder, fresh: strings.ToLower(rand.Text()), at: d.now(),
+	event := ownrules.Arrives
+	if d.saved != nil {
+		event = ownrules.Saved
+	}
+	p := &placing{delivery: d, tx: tx, event: event, finder: finder, fresh: strings.ToLower(rand.Text()), at: d.now(),
 		senderKind: d.envelope.SenderKind, labels: map[string]labelling{}, looked: map[string]bool{}}
-	if d.envelope.Direction == contract.DirectionIn { // the rules for one of the account's own come in step 11.7
+	if p.hasRules() {
 		var err error
 		if p.own, err = ownrules.Running(ctx, tx, d.dynamo, d.table, d.account); err != nil {
 			return nil, err
@@ -271,12 +275,18 @@ func envelopeOf(message rows.Item) contract.Envelope {
 
 // runAll runs the account's rules, and core's own after them. It says whether those crashed.
 func (p *placing) runAll(ctx context.Context) (crashed bool, err error) {
-	if p.envelope.Direction == contract.DirectionIn {
-		if _, err := p.run(ctx, p.own[ownrules.Arrives], ""); err != nil {
+	if p.hasRules() {
+		if _, err := p.run(ctx, p.own[p.event], ""); err != nil {
 			return false, err
 		}
 	}
 	return p.run(ctx, rules.After, lists.ByCore)
+}
+
+// hasRules says whether the account's own rules run for the message: if it came in, or a person wrote it here. Not for one of the
+// account's that its type took in, such as what somebody sent with another program.
+func (p *placing) hasRules() bool {
+	return p.saved != nil || p.envelope.Direction == contract.DirectionIn
 }
 
 // run runs a list of rules. What they decide is by each rule, or by this. If the code crashes, what they had decided
@@ -291,8 +301,11 @@ func (p *placing) run(ctx context.Context, list []rules.Rule, by string) (crashe
 	}()
 	trigger, isFor := rules.Values{"message": rules.ID(p.message)}, func([]string, string) bool { return true }
 	event, _ := ownrules.EventOf(p.event)
-	if p.event != ownrules.Arrives { // and what isn't for that event relies on there being a message
-		trigger, isFor = rules.Values{"thread": rules.ID(p.thread)}, slices.Contains[[]string]
+	if p.event != ownrules.Arrives { // and some of what isn't for that event relies on there being a message
+		isFor = slices.Contains[[]string]
+	}
+	if p.event != ownrules.Arrives && p.event != ownrules.Saved {
+		trigger = rules.Values{"thread": rules.ID(p.thread)}
 	}
 	trigger[ownrules.TriggerNow] = p.at
 	if p.event == ownrules.Moved {
@@ -330,6 +343,7 @@ func (p *placing) run(ctx context.Context, list []rules.Rule, by string) (crashe
 //   - claimedFrom and claimedDomains: the same, of the first sender that the message names, whoever sent it.
 //   - to: a list of the addresses that it is to, each once, and toCount: how many.
 //   - thread: the ID of the one that it is in, once it is in one.
+//   - wantedThread: the ID of the one that it asks for, if a person wrote it and it asks for one. That may be gone.
 //
 // Domains are missing if the type gave none. So are to and toCount when a move runs the rules again for a message with so many
 // participants that its row hasn't all.
@@ -356,6 +370,9 @@ func (p *placing) OfMessage(context.Context, rules.Values) (rules.Values, error)
 	}
 	if p.thread != "" {
 		values["thread"] = rules.ID(p.thread)
+	}
+	if p.saved != nil && p.saved.WantedThread != "" {
+		values["wantedThread"] = rules.ID(p.saved.WantedThread)
 	}
 	return values, nil
 }

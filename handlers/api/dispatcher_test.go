@@ -24,6 +24,7 @@ const (
 	postLinks      = "POST /v1/accounts/{acct}/files:link"
 	postChanges    = "POST /v1/accounts/{acct}/threads:modify"
 	postMarks      = "POST /v1/accounts/{acct}/messages:modify"
+	postMessage    = "POST /v1/accounts/{acct}/messages"
 	postSearch     = "POST /v1/accounts/{acct}/search"
 	getLabels      = "GET /v1/accounts/{acct}/labels"
 	postLabel      = "POST /v1/accounts/{acct}/labels"
@@ -67,7 +68,7 @@ func sendWith(t *testing.T, caller limits.Limits, route, query string, token map
 	return sendTo(t, caller, route, map[string]map[string]string{
 		getThreads: {"acct": "a1"}, getThread: {"acct": "a1", "thread": madeUpThread},
 		getContent: {"acct": "a1", "message": madeUpThread, "version": strings.Repeat("0", 64)},
-		postLinks:  {"acct": "a1"}, postChanges: {"acct": "a1"}, postMarks: {"acct": "a1"}, postSearch: {"acct": "a1"},
+		postLinks:  {"acct": "a1"}, postChanges: {"acct": "a1"}, postMarks: {"acct": "a1"}, postSearch: {"acct": "a1"}, postMessage: {"acct": "a1"},
 		getLabels: {"acct": "a1"}, postLabel: {"acct": "a1"}, postRestore: {"acct": "a1"}, getRules: {"acct": "a1"},
 		patchLabel: {"acct": "a1", "label": travel}, removeLabel: {"acct": "a1", "label": travel},
 		postRule: {"acct": "a1"}, patchRule: {"acct": "a1", "rule": "join"}, removeRule: {"acct": "a1", "rule": "join"},
@@ -111,6 +112,8 @@ func sendHeaders(
 		postChanges: apitest.Route(t, "api", "modifyThreads", h.ModifyThreads,
 			httpapi.Parameter{Name: "acct", In: "path", Field: "Acct"}, httpapi.Parameter{Name: "Idempotency-Key", In: "header", Field: "IdempotencyKey"}),
 		postMarks: apitest.Route(t, "api", "modifyMessages", h.ModifyMessages,
+			httpapi.Parameter{Name: "acct", In: "path", Field: "Acct"}, httpapi.Parameter{Name: "Idempotency-Key", In: "header", Field: "IdempotencyKey"}),
+		postMessage: apitest.Route(t, "api", "createMessage", h.CreateMessage,
 			httpapi.Parameter{Name: "acct", In: "path", Field: "Acct"}, httpapi.Parameter{Name: "Idempotency-Key", In: "header", Field: "IdempotencyKey"}),
 		postSearch: apitest.Route(t, "api", "search", h.Search, httpapi.Parameter{Name: "acct", In: "path", Field: "Acct"}),
 		getLabels:  apitest.Route(t, "api", "listLabels", h.ListLabels, httpapi.Parameter{Name: "acct", In: "path", Field: "Acct"}),

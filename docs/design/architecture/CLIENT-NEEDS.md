@@ -44,7 +44,7 @@ what. **Designed** means another page says how. **Proposed** means it was missin
 | Show messages of any type | `GET /threads/{id}`, [manifest](TYPE-CONTRACT.md#1-registration) | Designed | 4 |
 | Show pictures without downloading the originals | Small copies | [Proposed](#small-pictures) | 10 |
 | Unsubscribe | An action | [Proposed](#unsubscribing) | 12 |
-| Add a note | `POST /messages` | Designed | 11 |
+| Add a note | `POST /messages` | Built (11.1) | 11 |
 | Correct or delete a note, and undo saving one | `PATCH /messages/{id}`, `messages:delete` | [Proposed](#changing-and-deleting-a-note) | 11 |
 | **Labels and rules** | | | |
 | Put on, take off, make and rename labels | `/labels`, `threads:modify` | Built (5.5). `flagged` is one that every account has | 5 |
@@ -173,11 +173,11 @@ rest is proposed:
 - **A draft can also have `answers`,** the message it answers. [The type](EMAIL.md#sending-03) makes the headers that
   tell the recipient's program so, and they are the same whatever thread the message ends up in. If that message is
   deleted for good first, there are none.
-- **The answer to `POST /messages`, or to `send`, doesn't say which thread it will be in.** The message can be read
+- **The answer to `POST /messages` has the thread that it is in,** as a list shows it (the owner, 2027-01-02). That may not be the one
+  it asked for, as the rules decide, and that one may be gone. That the answer doesn't say which is **superseded**.
+- **The answer to `send` can't say which thread it will be in,** as the rules run later. The message can be read
   by its ID, with `wantedThread`, and `GET /threads/{id}` gives it with the drafts. Sync brings the thread. A client may
-  do as it likes meanwhile.
-- **So a second message for the same new thread has to wait** until sync has brought the thread, as there is no ID
-  to ask for before that.
+  do as it likes meanwhile. So a second message for the same new thread has to wait for that.
 - **An answer to it finds its thread,** wherever a rule put it. The type reports the Message-ID it was sent with, and
   core points that [key](TYPE-CONTRACT.md#how-core-finds-the-thread) at the thread, where `findThread` looks.
 

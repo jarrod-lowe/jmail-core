@@ -8,6 +8,7 @@ connections:
     - { profile: read-only, rows: ["LOGIN#*", "MODULES"] }
   files:
     - { profile: read-only, folder: mail }
+    - { profile: add-only, folder: mail } # for what a person writes
   search: [{ profile: search }]
   embed: [{}] # every limit below allows this too, as it is no account's
   rerank: [{}] # and this. It is in Oregon
@@ -46,6 +47,16 @@ limits:
         sort: "ACCT#${account}"
     allow:
       files: [{ profile: read-only, folder: "mail/${account}" }]
+  new-files:
+    description: Adding files to one of the caller's accounts, and changing or reading none
+    values:
+      account:
+        from: rows
+        in: main
+        partition: "LOGIN#${token.iss}#${token.sub}"
+        sort: "ACCT#${account}"
+    allow:
+      files: [{ profile: add-only, folder: "mail/${account}" }]
   # Apart too, for the same reason. A search takes its rows with one-account.
   search-index:
     description: Searching the index of one of the caller's accounts, and nothing else

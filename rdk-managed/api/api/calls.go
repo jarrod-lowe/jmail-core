@@ -128,6 +128,25 @@ type Calls interface {
 	// no `fields` means that other changes kept getting in the way, and nothing was changed: try again.
 	RestoreLabel(ctx context.Context, request RestoreLabelRequest, caller limits.Limits) (RestoreLabelReply, error)
 
+	// CreateMessage answers POST /v1/accounts/{acct}/messages.
+	//
+	// For a type whose form has the `finish` `save`, such as a note. Nobody outside the account gets the message, and it is never
+	// unread. `fields` has what was filled in, and nothing for a field that is empty.
+	//
+	// The account's rules for the event `message.saved` choose the thread, and the one in `wantedThread` is only what the
+	// message asks for. The answer has the thread that it is in. If the thread that it asks for is gone, it is saved in another.
+	//
+	// A repeat with the same `Idempotency-Key` saves no other message, and gives the one that was saved, with its thread as it is
+	// then. If that is gone since, it gets a 404. After an error in the 500s, or no answer, the message may have been saved: send
+	// it again with the same key.
+	//
+	// A 400 names each thing that is wrong, and `why` says what: `/type` is `notThere`, or has `noForm`, or is `notYet` possible.
+	// A field, such as `/fields/text`, is `missing`, `tooLong`, `malformed`, or `notInForm`, as is a `format` that the form
+	// doesn't take. A 409 that names `Idempotency-Key` means that the key was used for another request. A 409 with no `fields`
+	// means that other changes kept getting in the way, and nothing was saved: try again. An account that isn't the caller's gets
+	// a 404.
+	CreateMessage(ctx context.Context, request CreateMessageRequest, caller limits.Limits) (CreateMessageReply, error)
+
 	// GetContent answers GET /v1/accounts/{acct}/messages/{message}/content/{version}.
 	//
 	// A version never changes, so a client needs it only once. Only the version that the message has now is there. Any
@@ -1862,6 +1881,148 @@ type RestoreLabel500 struct {
 func (r RestoreLabel500) replyRestoreLabel() httpapi.Reply {
 	return httpapi.Reply{
 		Schema:      "reply.RestoreLabel500",
+		Status:      500,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// CreateMessageRequest is a request to POST /v1/accounts/{acct}/messages, checked against the API's document.
+type CreateMessageRequest struct {
+	Caller httpapi.Login `json:"-"`
+	// The ID of the account that the call is for
+	Acct string
+	// The client makes up a random one for each new request, and sends the same one to repeat it. It is kept apart for
+	// each account
+	IdempotencyKey string
+	// The message to save
+	Body NewMessage
+}
+
+// CreateMessageReply is an answer to POST /v1/accounts/{acct}/messages: CreateMessage200, CreateMessage400, CreateMessage401, CreateMessage403, CreateMessage404, CreateMessage409, CreateMessage429 or CreateMessage500.
+type CreateMessageReply interface {
+	replyCreateMessage() httpapi.Reply
+}
+
+// CreateMessage200 is the answer 200 to POST /v1/accounts/{acct}/messages.
+//
+// The message's ID, and its thread as it is now
+type CreateMessage200 struct {
+	// The reply says what is in somebody's mail, so nothing on the way may keep it
+	CacheControl CreateMessage200CacheControl
+	Body         SavedMessage
+}
+
+func (r CreateMessage200) replyCreateMessage() httpapi.Reply {
+	return httpapi.Reply{
+		Schema: "reply.CreateMessage200",
+		Status: 200,
+		Headers: []httpapi.Header{
+			{Name: "Cache-Control", Field: "CacheControl", Value: r.CacheControl},
+		},
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// CreateMessage400 is the answer 400 to POST /v1/accounts/{acct}/messages.
+//
+// The request is not what this document says. The kind is `invalidRequest`
+type CreateMessage400 struct {
+	Body Error
+}
+
+func (r CreateMessage400) replyCreateMessage() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.CreateMessage400",
+		Status:      400,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// CreateMessage401 is the answer 401 to POST /v1/accounts/{acct}/messages.
+//
+// There is no login token, or it has expired or isn't ours, so AWS refused the request before it reached core
+type CreateMessage401 struct {
+	Body AWSRefusal
+}
+
+func (r CreateMessage401) replyCreateMessage() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.CreateMessage401",
+		Status:      401,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// CreateMessage403 is the answer 403 to POST /v1/accounts/{acct}/messages.
+//
+// The caller may not make this call, or has no account and the call needs one. The kind is `forbidden`
+type CreateMessage403 struct {
+	Body Error
+}
+
+func (r CreateMessage403) replyCreateMessage() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.CreateMessage403",
+		Status:      403,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// CreateMessage404 is the answer 404 to POST /v1/accounts/{acct}/messages.
+//
+// There is no such thing, or the caller may not know that there is. The kind is `notFound`
+type CreateMessage404 struct {
+	Body Error
+}
+
+func (r CreateMessage404) replyCreateMessage() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.CreateMessage404",
+		Status:      404,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// CreateMessage409 is the answer 409 to POST /v1/accounts/{acct}/messages.
+//
+// Things are not as the request takes them to be. The kind is `conflict`
+type CreateMessage409 struct {
+	Body Error
+}
+
+func (r CreateMessage409) replyCreateMessage() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.CreateMessage409",
+		Status:      409,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// CreateMessage429 is the answer 429 to POST /v1/accounts/{acct}/messages.
+//
+// There are too many requests, so AWS refused this one before it reached core. Try again later
+type CreateMessage429 struct {
+	Body AWSRefusal
+}
+
+func (r CreateMessage429) replyCreateMessage() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.CreateMessage429",
+		Status:      429,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// CreateMessage500 is the answer 500 to POST /v1/accounts/{acct}/messages.
+//
+// Core failed. The kind is `serverFail`
+type CreateMessage500 struct {
+	Body Error
+}
+
+func (r CreateMessage500) replyCreateMessage() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.CreateMessage500",
 		Status:      500,
 		ContentType: "application/json", Body: r.Body,
 	}

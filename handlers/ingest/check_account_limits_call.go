@@ -1,16 +1,12 @@
 package ingest
 
 import (
-	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/base64"
 	"errors"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
-	"github.com/aws/smithy-go"
 	"github.com/jarrod-lowe/jmail-core/internal/addresses"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/files"
 	"github.com/jarrod-lowe/jmail-core/internal/madeup"
@@ -25,8 +21,8 @@ var others = map[string]string{madeup.Account: madeup.OtherAccount, madeup.Other
 
 // The files of the check, in the folder of an account. No message has an ID like the folder's name.
 const (
-	checkFile    = madeup.CheckFile       // each account's check adds it, so that the other's has a file to try to read
-	checkAttempt = "limits-check/attempt" // it is there only if a limit has failed
+	checkFile    = madeup.CheckFile    // each account's check adds it, so that the other's has a file to try to read
+	checkAttempt = madeup.CheckAttempt // it is there only if a limit has failed
 )
 
 // CheckAccountLimits answers PUT /sys/v1/checks/accounts/{acct}/limits. With the credentials that any call for the
@@ -71,11 +67,11 @@ func (h *Handler) CheckAccountLimits(
 	outcome := func(try string, err error) api.Outcome { return api.Outcome(tries.Outcome(ctx, try, err)) }
 	return api.CheckAccountLimits200{Body: api.AccountLimitChecks{
 		OwnRows:          outcome("ownRows", ownRows),
-		OwnFileAdded:     outcome("ownFileAdded", h.add(ctx, adder, files.OfAccount(own)+checkFile)),
+		OwnFileAdded:     outcome("ownFileAdded", tries.AddFile(ctx, adder, h.bucket, files.OfAccount(own)+checkFile)),
 		OwnFileRead:      outcome("ownFileRead", h.read(ctx, reader, files.OfAccount(own)+checkFile)),
 		AddressOwner:     outcome("addressOwner", addressOwner),
 		OtherRows:        outcome("otherRows", otherRows),
-		OtherFileAdded:   outcome("otherFileAdded", h.add(ctx, adder, files.OfAccount(other)+checkAttempt)),
+		OtherFileAdded:   outcome("otherFileAdded", tries.AddFile(ctx, adder, h.bucket, files.OfAccount(other)+checkAttempt)),
 		OtherFileRead:    outcome("otherFileRead", h.read(ctx, reader, files.OfAccount(other)+checkFile)),
 		OtherFilesListed: outcome("otherFilesListed", otherFilesListed),
 		Directory:        outcome("directory", directoryRows),
@@ -85,20 +81,6 @@ func (h *Handler) CheckAccountLimits(
 
 func noSuchAccount() api.CheckAccountLimits404 {
 	return api.CheckAccountLimits404{Body: api.Error{Error: api.ErrorError{Kind: api.ErrorErrorKindNotFound}}}
-}
-
-// add adds a small file, unless it is there already. S3 says that only to those who may add it.
-func (h *Handler) add(ctx context.Context, client *s3.Client, name string) error {
-	data := []byte("made up")
-	hash := sha256.Sum256(data)
-	_, err := client.PutObject(ctx, &s3.PutObjectInput{
-		Bucket: &h.bucket, Key: &name, Body: bytes.NewReader(data), IfNoneMatch: aws.String("*"),
-		ContentType: aws.String("text/plain"), ChecksumSHA256: aws.String(base64.StdEncoding.EncodeToString(hash[:])),
-	})
-	if answer, ok := errors.AsType[smithy.APIError](err); ok && answer.ErrorCode() == "PreconditionFailed" {
-		return nil
-	}
-	return err
 }
 
 func (h *Handler) read(ctx context.Context, client *s3.Client, name string) error {
