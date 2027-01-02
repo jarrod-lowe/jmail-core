@@ -37,7 +37,7 @@
   },
   "icon": {
     "path": "/icon",
-    "rule": "enum envelope, message"
+    "rule": "enum envelope, message, pen"
   },
   "tone": {
     "path": "/tone",

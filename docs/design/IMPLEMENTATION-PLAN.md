@@ -110,13 +110,13 @@ files go one at a time:
 | 1 | 6.12 | Putting a thread off until a date, by hand. **Done in test (2027-01-01)** | 6.1 |
 | 2 | 6.25 🔑 | Bringing it back that day, by a starting rule. It brings the `jobs` Lambda and its first schedule, which were to come with 6.5. **Done in test (2027-01-01)** | 6.12 |
 | 3 | 6.26 | Rules for a thread that has moved, which can mark it read, so that archiving can do that too. **Done in test (2027-01-01)** | 6.25 |
-| 4 | 11.1, with 11.7 | Writing a note, and the rules that give it its thread | 6.1 |
+| 4 | 11.1, with 11.7 | Writing a note, and the rules that give it its thread. **Done in test (2027-01-02)** | 6.1 |
 | 5 | 11.2 | Changing, deleting and restoring one | 11.1 |
 | 6 | 11.3 | Next steps, which stay open until they are done | 11.1 |
 | 7 | 6.24 | The preview of a rule | |
 | Any time | 6.27 | **Done in test (2027-01-01).** Telling the app what a rule can be made of, so that its editor for rules (Web 12) can offer that. Web 12 waits for it | |
 
-- **11.4 is in `jmail-note`,** and comes once 11.3 is done.
+- **11.4 is in `jmail-note`.** Notes come first, and next steps once 11.3 is done.
 - **The web app's steps** are in [its own
   plan](https://github.com/jarrod-lowe/jmail-web/blob/main/docs/PLAN.md#step-6-rules-a-day-batches-shortcuts-and-notes).
   Two of them, Web 10 and Web 14, wait for nothing.
@@ -660,13 +660,13 @@ just _emails_". Goal 12 adds only what sending needs. The order is 11.8, 11.1 wi
 | PR | Repo | What | Done when |
 | --- | --- | --- | --- |
 | 11.8 | core | **Done in test (2027-01-02).** [`compose`](architecture/TYPE-CONTRACT.md#a-form-to-create-one) in the manifest: that a user can create a message of the type, what the form needs, its words, and whether finishing it saves or sends. Startup gives it, and says [which types each account can create](architecture/PROTOCOL.md#message-types). With `sample`, which sends, and the private `sampleNote`, which saves and is for 11.1. Until 12.4, startup says `notYet` for a type that sends | A client can make the form for `sample` from what startup and the words say, and nothing else. A manifest that breaks the rules for private types is refused |
-| 11.1 | core | `POST /messages`, with a private version of the `sample` type. **Built, and not yet tried in test.** It came in two PRs: storing such a message, then the call, with 11.7 | [Every rule for private types](architecture/TYPE-CONTRACT.md#private-types) holds, and one written after the restore point [survives a restore](architecture/DATA-MODEL.md#backup-restore-and-export) |
+| 11.1 | core | `POST /messages`, with a private version of the `sample` type. **Done in test (2027-01-02).** It came in two PRs: storing such a message, then the call, with 11.7 | [Every rule for private types](architecture/TYPE-CONTRACT.md#private-types) holds, and one written after the restore point [survives a restore](architecture/DATA-MODEL.md#backup-restore-and-export) |
 | 11.2 | core | [Changing, deleting and restoring one](architecture/CLIENT-NEEDS.md#changing-and-deleting-a-note) | Two devices changing the same note: the second is told |
 | 11.3 | core | [`untilDone`](architecture/ORGANISING.md#messages-to-be-done): `open` on the thread, and marking done | The open messages [check](architecture/README.md#checks-to-build-in) passes |
-| 11.4 🔑 | note | A manifest each for notes and next steps, and a function on a schedule (R23) that registers them | A client can create both with no change to the client |
+| 11.4 🔑 | note | A manifest for notes, with the icon `pen`, and a function on a schedule (R23) that registers it. Once 11.3 is done, one for next steps too | A client can create both with no change to the client |
 | 11.5 | core | [Rules that add a message](architecture/RULES.md#adding-a-message), on new mail and on mail already here. Needs 6.16 | The [check](architecture/README.md#checks-to-build-in) for one passes. Undoing leaves what you changed or finished |
 | 11.6 | core | [Rules that finish messages](architecture/RULES.md#finishing-messages) | One you wrote, changed or reopened stays open |
-| 11.7 | core | [Rules for what you save](architecture/RULES.md#after-you-save-or-send), run in the call that saves it, which give each message its thread: "Where you wrote it" and "New thread of yours". **Built, and not yet tried in test.** In the same PR as the call, as without them the thread that it asks for would count for nothing. "Summarise what you write" comes with goal 7 | The rules for what you save [check](architecture/README.md#checks-to-build-in) passes |
+| 11.7 | core | [Rules for what you save](architecture/RULES.md#after-you-save-or-send), run in the call that saves it, which give each message its thread: "Where you wrote it" and "New thread of yours". **Done in test (2027-01-02).** In the same PR as the call, as without them the thread that it asks for would count for nothing. "Summarise what you write" comes with goal 7 | The rules for what you save [check](architecture/README.md#checks-to-build-in) passes |
 
 ### Goal 12: sending
 

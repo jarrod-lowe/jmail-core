@@ -983,7 +983,8 @@
         "icon": {
           "enum": [
             "envelope",
-            "message"
+            "message",
+            "pen"
           ],
           "type": "string"
         },

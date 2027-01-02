@@ -3156,7 +3156,7 @@ components:
         icon:
           type: string
           description: The name of a picture. Each client draws its own
-          enum: [envelope, message]
+          enum: [envelope, message, pen]
           examples: [message]
         tone: { type: string, description: What a message of the type means, enum: [plain, private], examples: [plain] }
         audience:

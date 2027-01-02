@@ -63,6 +63,7 @@ type Icon string
 const (
 	IconEnvelope Icon = "envelope"
 	IconMessage  Icon = "message"
+	IconPen      Icon = "pen"
 )
 
 // Tone is what a message of the type means to a person, for a client to show as it likes.

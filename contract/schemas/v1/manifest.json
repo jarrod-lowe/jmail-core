@@ -9,7 +9,7 @@
   "properties": {
     "type": { "description": "The type's name.", "$ref": "#/$defs/name" },
     "contractVersion": { "type": "integer", "const": 1 },
-    "icon": { "description": "The name of a picture. Each client draws its own.", "type": "string", "enum": ["envelope", "message"] },
+    "icon": { "description": "The name of a picture. Each client draws its own.", "type": "string", "enum": ["envelope", "message", "pen"] },
     "tone": { "description": "What a message of the type means.", "type": "string", "enum": ["plain", "private"] },
     "audience": {
       "description": "Who can ever see a message: those in it, or only those with access to the account. It can never change.",
