@@ -44,4 +44,6 @@ const (
 	// CheckFile is the file that the checks of the limits try to read, in the folder of an account's files. The one for
 	// ingest adds it, and the one for api only tries to read it.
 	CheckFile = "limits-check/file"
+	// CheckAttempt is the file that those checks try to add to another account. It is there only if a limit has failed.
+	CheckAttempt = "limits-check/attempt"
 )

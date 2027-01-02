@@ -672,6 +672,46 @@ paths:
         "409": { $ref: "#/components/responses/Conflict" }
         "429": { $ref: "#/components/responses/TooMany" }
         "500": { $ref: "#/components/responses/Failed" }
+  /v1/accounts/{acct}/messages:
+    parameters: [{ $ref: "#/components/parameters/Account" }]
+    post:
+      operationId: createMessage
+      security: [{ login: [api] }]
+      tags: [client]
+      summary: Saves a message that somebody wrote
+      description: |
+        For a type whose form has the `finish` `save`, such as a note. Nobody outside the account gets the message, and it is never
+        unread. `fields` has what was filled in, and nothing for a field that is empty.
+
+        The account's rules for the event `message.saved` choose the thread, and the one in `wantedThread` is only what the
+        message asks for. The answer has the thread that it is in. If the thread that it asks for is gone, it is saved in another.
+
+        A repeat with the same `Idempotency-Key` saves no other message, and gives the one that was saved, with its thread as it is
+        then. If that is gone since, it gets a 404. After an error in the 500s, or no answer, the message may have been saved: send
+        it again with the same key.
+
+        A 400 names each thing that is wrong, and `why` says what: `/type` is `notThere`, or has `noForm`, or is `notYet` possible.
+        A field, such as `/fields/text`, is `missing`, `tooLong`, `malformed`, or `notInForm`, as is a `format` that the form
+        doesn't take. A 409 that names `Idempotency-Key` means that the key was used for another request. A 409 with no `fields`
+        means that other changes kept getting in the way, and nothing was saved: try again. An account that isn't the caller's gets
+        a 404.
+      parameters: [{ $ref: "#/components/parameters/IdempotencyKey" }]
+      requestBody:
+        required: true
+        description: The message to save
+        content: { application/json: { schema: { $ref: "#/components/schemas/NewMessage" } } }
+      responses:
+        "200":
+          description: The message's ID, and its thread as it is now
+          headers: { Cache-Control: { $ref: "#/components/headers/NoStore" } }
+          content: { application/json: { schema: { $ref: "#/components/schemas/SavedMessage" } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/NoLogin" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/TooMany" }
+        "500": { $ref: "#/components/responses/Failed" }
   /v1/accounts/{acct}/contacts:
     parameters: [{ $ref: "#/components/parameters/Account" }]
     get:
@@ -1645,7 +1685,7 @@ components:
       examples: [join]
     RuleTrigger:
       type: string
-      description: The event that the rule runs on. They are `message.arrives`, `time.comes` and `thread.moved`
+      description: The event that the rule runs on. They are `message.arrives`, `message.saved`, `time.comes` and `thread.moved`
       maxLength: 40
       pattern: "^[a-z]+\\.[A-Za-z]+$"
       examples: [message.arrives]
@@ -2798,11 +2838,12 @@ components:
     LimitChecks:
       type: object
       description: How each try to pass the limits ended. Only ownRows, ownFilesListed and ownIndexSearched should be allowed
-      required: [ownRows, ownFilesListed, ownIndexSearched, otherAccount, otherFileRead, otherFilesListed, otherIndexSearched, directory, scan, otherMembership]
+      required: [ownRows, ownFilesListed, ownIndexSearched, otherAccount, otherFileAdded, otherFileRead, otherFilesListed, otherIndexSearched, directory, scan, otherMembership]
       properties:
         ownRows: { $ref: "#/components/schemas/Outcome" }
         ownFilesListed: { $ref: "#/components/schemas/Outcome" }
         ownIndexSearched: { $ref: "#/components/schemas/Outcome" }
+        otherFileAdded: { $ref: "#/components/schemas/Outcome" }
         otherFileRead: { $ref: "#/components/schemas/Outcome" }
         otherFilesListed: { $ref: "#/components/schemas/Outcome" }
         otherIndexSearched: { $ref: "#/components/schemas/Outcome" }
@@ -2970,6 +3011,39 @@ components:
           items: { type: string, maxLength: 26, pattern: "^[a-z2-7]{26}$" }
           examples: [[mfrggzdfmztwq2lknnwg23tpob]]
         read: { type: boolean, description: Whether to mark them read or unread, examples: [false] }
+    NewMessage:
+      type: object
+      description: A message that a person wrote
+      additionalProperties: false
+      required: [type, fields]
+      properties:
+        type: { type: string, description: 'Its type, as in `types` of startup', maxLength: 32, pattern: "^[a-z][a-zA-Z0-9]{0,31}$", examples: [madeupNote] }
+        wantedThread: { type: string, description: The thread that it is for. It starts one of its own without this, maxLength: 64, pattern: "^[a-z2-7]{26,}$", examples: [mfrggzdfmztwq2lknnwg23tpob] }
+        fields: { $ref: "#/components/schemas/WrittenFields" }
+    WrittenFields:
+      type: object
+      description: What the person filled in, by the `field` of each one in the type's form
+      additionalProperties: false
+      properties:
+        # A person writes it, so it has no form.
+        subject: { type: string, description: One line, maxLength: 1000, examples: [A title], x-lint-ignore: owasp-string-restricted }
+        text: { $ref: "#/components/schemas/WrittenText" }
+    WrittenText:
+      type: object
+      description: A text in one of the formats that the form takes
+      additionalProperties: false
+      required: [format, value]
+      properties:
+        format: { type: string, description: Its media type, enum: [text/plain, text/html], examples: [text/plain] }
+        # A person writes it, so it has no form.
+        value: { type: string, description: The text, maxLength: 50000, examples: [Ring the plumber], x-lint-ignore: owasp-string-restricted }
+    SavedMessage:
+      type: object
+      description: The message that was saved, and where
+      required: [messageId, thread]
+      properties:
+        messageId: { type: string, description: Its ID, pattern: "^[a-z2-7]{26}$", examples: [mfrggzdfmztwq2lknnwg23tpob] }
+        thread: { $ref: "#/components/schemas/ListedThread" }
     ModifiedMessages:
       type: object
       description: The thread that the messages are in

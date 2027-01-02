@@ -244,7 +244,7 @@ and the notification, are separate choices anyway.
 | --- | --- | --- |
 | `message.arrives` | Each new message | `trigger.message` |
 | `message.preSend` | Each draft, [when you press Send](#before-a-message-goes) and before it goes | `trigger.message` |
-| `message.saved` | Each message that core has for good: a note once you save it, and one you send once the time to cancel is over, just **before** it goes. [In the background](#after-you-save-or-send) | `trigger.message` |
+| `message.saved` | Each message that core has for good: a note [when you save it](#after-you-save-or-send) (11.7), and later one you send once the time to cancel is over, just **before** it goes | `trigger.message` |
 | `time.comes` | Each thread whose [timer](#timers) has come | `trigger.thread` |
 | `thread.moved` | Each thread, [after its place has changed](#after-a-thread-moves), whoever changed it | `trigger.thread`, and `trigger.movedBy`: `you`, `core`, or `rule:` and the rule's ID, such as `rule:its-time` |
 
@@ -285,7 +285,7 @@ it:
 ```text
 when message.saved
 
-rule keep-place "Where you wrote it"
+rule where-you-wrote-it "Where you wrote it"
   run message message=trigger.message
   if message.wantedThread exists
   joinThread message=trigger.message thread=message.wantedThread
@@ -301,34 +301,35 @@ rule harbour "Harbour project"
   joinThread message=trigger.message thread=th_harbour
 ```
 
-- **`message.wantedThread` is missing** if none was asked for, or if it was deleted for good. If it was merged, it is
-  the one it was merged into.
-- **If none was asked for,** the [starting rule](#the-starting-rules) "Join" gives it a new one. A subject alone never
-  joins a message to anything.
+- **`message.wantedThread` is missing** if none was asked for. If that thread was deleted for good, `joinThread` does nothing, so the
+  message is saved in another thread, and the answer says which. Once threads can be merged, it is the one it was merged into.
+- **If none was asked for,** the [starting rule](#the-starting-rules) "New thread of yours" gives it a new one, in `now`. A subject
+  alone never joins a message to anything. That "Join" is in this list too is **superseded** (11.7): `message.wantedThread` is the
+  only new value, and nothing needs `thread.isNew`.
+- **So far a rule here can run** `message`, `contacts`, `thread`, `timer`, `times` and `account`, and join, move, label and set a
+  timer. None of the type's code runs, so it has no variables of its type. Nor are there rules for a message of yours that its type
+  took in, such as one you sent with another program.
+- **With no rule that gives it a thread or a place,** the rules [after everything](#after-everything) do. So it starts a thread in
+  `inbox`, and one written in a thread in `trash` brings that to `inbox`. One in `spam` stays there.
+- **An account that has its rules [doesn't get the two by itself](#when-starting-rules-change).** Its rules page offers them.
 - **For a message you send, what the rules [before it went](#before-a-message-goes) chose comes first,** as if they were
   above this list.
 
-**You never wait for these rules** (proposed). The rest of this is proposed too:
+**They run in the call that saves the message** (the owner, 2027-01-02), and one commit stores it in the thread that they chose. So the
+answer has the thread, and there is never a message without one. They only read a few rows, so that takes no longer than for mail that
+arrives.
 
-- **The call stores the message, and answers at once with its ID.** Until the rules have run it has its
-  `wantedThread` and no thread, and can be read by its ID. `jobs` runs the list, set off by [the
-  event](README.md#background-work). A second commit puts the message in its thread, with all else the rules decided,
-  and clients get that by sync.
+- **A crash or a retry never makes two, or loses one.** The same `Idempotency-Key` gives the same message, in the one thread.
+- **If the rules' code crashes,** core does as [after everything](#after-everything) does when the handler fails: a new thread in
+  `inbox`.
+- **[A restore](DATA-MODEL.md#backup-restore-and-export) doesn't run them.** The kept file says which thread it was in.
 - **For a message you send, they run once [the time to cancel](CLIENT-NEEDS.md#cancelling-a-send) is over, and before it
-  goes.** One commit gives it its thread and hands it to its type to send. So its thread is there before anybody can
-  answer it. Until that commit it is a draft, so cancelling has nothing to undo. What the recipient is told it answers
-  doesn't depend on its thread.
-- **A crash or a retry never makes two, or loses one.** The same `Idempotency-Key` gives the same message. The second
-  commit depends on the rules being still to run, so it happens once. The daily sweep finds any message whose rules
-  haven't run.
-- **If the rules keep failing,** core does as [after everything](#after-everything) does when the handler fails: a new
-  thread in `inbox`, no summary, and an alarm. For a message you send, that is after one minute of trying at most, and
-  then it goes. So rules never delay a send by more than about a minute.
-- **If you change the message first,** the rules read it as it is by then. If you delete it, they don't run unless you
-  restore it.
-- **If you move the thread after saving the message,** your move stands, and no rule here changes the place or the
-  timer.
-- **[A restore](DATA-MODEL.md#backup-restore-and-export) runs them only for a message that had no thread yet.**
+  goes** (proposed, for 12.4). One commit gives it its thread and hands it to its type to send. So its thread is there before anybody
+  can answer it. Until that commit it is a draft, so cancelling has nothing to undo. What the recipient is told it answers
+  doesn't depend on its thread. If the rules keep failing, it goes after one minute of trying at most.
+
+That the call stores the message with no thread, and `jobs` runs the rules a moment later, is **superseded**. It was there so that a slow
+plugin never makes you wait. There are none so far. The step that brings the first has to decide whether a rule here may use one.
 
 ### Changing what goes
 
@@ -1293,10 +1294,9 @@ reading](#how-rules-are-shown-here):
 | `message.preSend` | Forgotten attachment | [Above](#before-a-message-goes), with words to look for in the account's language |
 | | Blocked people | [Above](#before-a-message-goes) |
 | `message.saved` | Where you wrote it | [Above](#after-you-save-or-send) |
-| | Join | As above. [For a message of yours](MODULES.md#built-in-modules), `findThread` gives a new thread |
 | | Out of Spam (proposed) | `run` message; `run` thread, `thread=message.thread`; `if` `message.type` is email; `if` `thread.place` is spam; `moveThread thread=message.thread place=inbox` |
-| | New thread of yours | `run` message; `run` thread, `thread=message.thread`; `if` `thread.isNew` is true; `moveThread thread=message.thread place=now` |
-| | Summarise what you write | As "Summarise" |
+| | New thread of yours | `run` message; `if` `message.thread` missing; `joinThread thread=new`; `moveThread thread=joinThread.thread place=now` |
+| | Summarise what you write, with goal 7 | As "Summarise" |
 | `time.comes` | Emptying | `run` thread, `thread=trigger.thread`; `if` `thread.place` is `["trash", "spam"]`; `run` timer, `thread=trigger.thread`; `if` `timer.next` missing; [`deleteForGood thread=trigger.thread`](#deleting-for-good); `stop` |
 | | Its time | `run` timer, `thread=trigger.thread`; `if` `timer.next` exists; `moveThread thread=trigger.thread place=timer.next` |
 | | Notify when it's back | `run` thread, `thread=trigger.thread`; `if` `thread.place` is now; `notify thread=trigger.thread phone=true` |

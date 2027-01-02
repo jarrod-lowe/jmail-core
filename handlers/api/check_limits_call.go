@@ -40,6 +40,10 @@ func (h *Handler) CheckLimits(
 	if err != nil {
 		return nil, err
 	}
+	newFiles, err := caller.NewFiles(ctx, ids[0])
+	if err != nil {
+		return nil, err
+	}
 	searcher := s3vectors.NewFromConfig(searchIndex)
 	client, reader := dynamodb.NewFromConfig(config), s3.NewFromConfig(storedFiles)
 
@@ -56,6 +60,8 @@ func (h *Handler) CheckLimits(
 	_, scan := client.Scan(ctx, &dynamodb.ScanInput{TableName: &h.table, Limit: aws.Int32(1)})
 	_, ownFilesListed := h.list(ctx, reader, ids[0])
 	_, otherFilesListed := h.list(ctx, reader, madeup.OtherAccount)
+	otherFile := files.OfAccount(madeup.OtherAccount) + madeup.CheckAttempt
+	otherFileAdded := tries.AddFile(ctx, s3.NewFromConfig(newFiles), h.bucket, otherFile) // createMessage shows that it can add its own
 	ownIndex := searchindex.TrySearch(ctx, searcher, h.search, ids[0])
 	otherIndex := searchindex.TrySearch(ctx, searcher, h.search, madeup.OtherAccount)
 	_, otherMembership := caller.OneAccount(ctx, madeup.OtherAccount)
@@ -65,6 +71,7 @@ func (h *Handler) CheckLimits(
 		OwnFilesListed:     outcome(ctx, "ownFilesListed", ownFilesListed),
 		OwnIndexSearched:   outcome(ctx, "ownIndexSearched", ownIndex),
 		OtherFileRead:      outcome(ctx, "otherFileRead", h.read(ctx, reader, files.OfAccount(madeup.OtherAccount)+madeup.CheckFile)),
+		OtherFileAdded:     outcome(ctx, "otherFileAdded", otherFileAdded),
 		OtherFilesListed:   outcome(ctx, "otherFilesListed", otherFilesListed),
 		OtherIndexSearched: outcome(ctx, "otherIndexSearched", otherIndex),
 		OtherAccount:       outcome(ctx, "otherAccount", otherAccount),

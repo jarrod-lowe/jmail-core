@@ -112,7 +112,10 @@ func TestRulePartsOfATypeOfMessage(t *testing.T) {
 	if got := parts.Events[0].Modules; !slices.Equal(got, append(slices.Clone(without.Events[0].Modules), "madeup")) {
 		t.Errorf("a rule can run %v", got)
 	}
-	if got := parts.Events[1].Modules; slices.Contains(got, "madeup") { // there is no message then
+	if got := parts.Events[1].Modules; slices.Contains(got, "madeup") { // what somebody writes has no variables of its type
+		t.Errorf("when a message is saved, a rule can use %q", got)
+	}
+	if got := parts.Events[2].Modules; slices.Contains(got, "madeup") { // there is no message then
 		t.Errorf("when a time comes, a rule can run %v", got)
 	}
 

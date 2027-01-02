@@ -122,8 +122,8 @@ files go one at a time:
   Two of them, Web 10 and Web 14, wait for nothing.
 - **An account that has its rules [gets no new starting rule by itself](architecture/RULES.md#when-starting-rules-change).** Steps
   2 and 4 add some, so the web app offers them before it has days and notes.
-- **The details of each are settled when it starts.** One for 11.7 is whether its rules can run in the call that saves the
-  note, and not in the background.
+- **The details of each are settled when it starts.** That the rules of 11.7 run in the call that saves the
+  note, and not in the background, was settled so.
 - **Left for later:** timers set by a rule (6.20, now built), rules that add or finish a next step (11.5 and 11.6), and
   [what you left in Sweep](architecture/CLIENT-NEEDS.md#left-for-later) on every device (10.5).
 
@@ -655,13 +655,13 @@ just _emails_". Goal 12 adds only what sending needs. The order is 11.8, 11.1 wi
 | PR | Repo | What | Done when |
 | --- | --- | --- | --- |
 | 11.8 | core | **Done in test (2027-01-02).** [`compose`](architecture/TYPE-CONTRACT.md#a-form-to-create-one) in the manifest: that a user can create a message of the type, what the form needs, its words, and whether finishing it saves or sends. Startup gives it, and says [which types each account can create](architecture/PROTOCOL.md#message-types). With `sample`, which sends, and the private `sampleNote`, which saves and is for 11.1. Until 12.4, startup says `notYet` for a type that sends | A client can make the form for `sample` from what startup and the words say, and nothing else. A manifest that breaks the rules for private types is refused |
-| 11.1 | core | `POST /messages`, with a private version of the `sample` type. In two PRs: storing such a message, which is built and which nothing uses yet, then the call, with 11.7 | [Every rule for private types](architecture/TYPE-CONTRACT.md#private-types) holds, and one written after the restore point [survives a restore](architecture/DATA-MODEL.md#backup-restore-and-export) |
+| 11.1 | core | `POST /messages`, with a private version of the `sample` type. **Built, and not yet tried in test.** It came in two PRs: storing such a message, then the call, with 11.7 | [Every rule for private types](architecture/TYPE-CONTRACT.md#private-types) holds, and one written after the restore point [survives a restore](architecture/DATA-MODEL.md#backup-restore-and-export) |
 | 11.2 | core | [Changing, deleting and restoring one](architecture/CLIENT-NEEDS.md#changing-and-deleting-a-note) | Two devices changing the same note: the second is told |
 | 11.3 | core | [`untilDone`](architecture/ORGANISING.md#messages-to-be-done): `open` on the thread, and marking done | The open messages [check](architecture/README.md#checks-to-build-in) passes |
 | 11.4 🔑 | note | A manifest each for notes and next steps, and a function on a schedule (R23) that registers them | A client can create both with no change to the client |
 | 11.5 | core | [Rules that add a message](architecture/RULES.md#adding-a-message), on new mail and on mail already here. Needs 6.16 | The [check](architecture/README.md#checks-to-build-in) for one passes. Undoing leaves what you changed or finished |
 | 11.6 | core | [Rules that finish messages](architecture/RULES.md#finishing-messages) | One you wrote, changed or reopened stays open |
-| 11.7 | core | [Rules for what you save](architecture/RULES.md#after-you-save-or-send), run by `jobs`, which give each message its thread: "Where you wrote it", "New thread of yours" and "Summarise what you write". In the same release as 11.1, as without it a message gets no thread | The rules for what you save [check](architecture/README.md#checks-to-build-in) passes |
+| 11.7 | core | [Rules for what you save](architecture/RULES.md#after-you-save-or-send), run in the call that saves it, which give each message its thread: "Where you wrote it" and "New thread of yours". **Built, and not yet tried in test.** In the same PR as the call, as without them the thread that it asks for would count for nothing. "Summarise what you write" comes with goal 7 | The rules for what you save [check](architecture/README.md#checks-to-build-in) passes |
 
 ### Goal 12: sending
 
@@ -679,7 +679,7 @@ and 12.12 come after that.
 | 12.1 | core | [Drafts](architecture/CLIENT-NEEDS.md#drafts), each with [the thread it asks for and the message it answers](architecture/CLIENT-NEEDS.md#which-thread-a-message-of-yours-goes-in) | A draft moves between devices, and an older copy never wins. One that asks for a thread comes with it |
 | 12.2 | core | [Finding people](architecture/CLIENT-NEEDS.md#finding-people-as-you-type) | People you have written to come first |
 | 12.3 | core | `POST /uploads`, with a limit for each person | A 20 MB attachment arrives whole |
-| 12.4 🔑 | core | The `send` action, and [cancelling a send](architecture/CLIENT-NEEDS.md#cancelling-a-send), with `sample`. It runs the `message.saved` list before a message goes, so that comes here if 11.7 hasn't brought it. It leaves a place for [changes to the message](architecture/RULES.md#changing-what-goes) (12.12) | Cancelled at the last moment, it is sent or a draft, never both. The thread of a message of yours [check](architecture/README.md#checks-to-build-in) passes, but for the answer |
+| 12.4 🔑 | core | The `send` action, and [cancelling a send](architecture/CLIENT-NEEDS.md#cancelling-a-send), with `sample`. It runs the `message.saved` list, which 11.7 brought, in `jobs` before a message goes. It leaves a place for [changes to the message](architecture/RULES.md#changing-what-goes) (12.12) | Cancelled at the last moment, it is sent or a draft, never both. The thread of a message of yours [check](architecture/README.md#checks-to-build-in) passes, but for the answer |
 | 12.5 🔑 | email | [`send`](architecture/EMAIL.md#sending-03): builds the email, records the attempt, hands it to `ses-mail` and reports. Needs 12.8, 12.10 and 12.11 | A reply arrives, and its answer joins the thread |
 | 12.6 🔑 | email, `ses-mail` | Bounces and complaints | A bounce shows on the message sent |
 | 12.7 🔑 | email | [Unsubscribing](architecture/CLIENT-NEEDS.md#unsubscribing) | The Unsubscribe [check](architecture/README.md#checks-to-build-in) passes |

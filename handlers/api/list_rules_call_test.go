@@ -29,11 +29,12 @@ func TestListRules(t *testing.T) {
 	if err := json.Unmarshal([]byte(before.Body), &got); err != nil || before.Status != http.StatusOK {
 		t.Fatalf("the reply is %d %s", before.Status, before.Body)
 	}
-	if len(got.Lists) != 3 || got.Lists[0].When != ownrules.Arrives || got.Lists[1].When != ownrules.TimeComes || got.Lists[2].When != ownrules.Moved {
+	if len(got.Lists) != 4 || got.Lists[0].When != ownrules.Arrives || got.Lists[1].When != ownrules.Saved ||
+		got.Lists[2].When != ownrules.TimeComes || got.Lists[3].When != ownrules.Moved {
 		t.Fatalf("the lists are %+v", got.Lists)
 	}
-	all := slices.Concat(got.Lists[0].Rules, got.Lists[1].Rules, got.Lists[2].Rules)
-	if len(all) != len(rules.Starting) || len(got.Lists[1].Rules) != 1 || len(got.Lists[2].Rules) != 1 {
+	all := slices.Concat(got.Lists[0].Rules, got.Lists[1].Rules, got.Lists[2].Rules, got.Lists[3].Rules)
+	if len(all) != len(rules.Starting) || len(got.Lists[1].Rules) != 2 || len(got.Lists[2].Rules) != 1 || len(got.Lists[3].Rules) != 1 {
 		t.Fatalf("there are %d rules", len(all))
 	}
 	for i, r := range all {
@@ -72,7 +73,7 @@ func TestListRulesOfItsOwn(t *testing.T) {
 	}
 	want := `{"enabled":false,"id":"r","name":"\u003cb\u003e","steps":[{"args":{"n":1.5,"to":{"id":"inbox"}},"run":"message"},` +
 		`{"if":["message.from","is",["a"]]},{"stop":true}],"when":"message.arrives"}`
-	if reply := rulesOf(t, w, "a1"); !strings.HasSuffix(reply.Body, `"lists":[{"rules":[`+want+`],"when":"message.arrives"},{"rules":[],"when":"time.comes"},{"rules":[],"when":"thread.moved"}]}`) {
+	if reply := rulesOf(t, w, "a1"); !strings.HasSuffix(reply.Body, `"lists":[{"rules":[`+want+`],"when":"message.arrives"},{"rules":[],"when":"message.saved"},{"rules":[],"when":"time.comes"},{"rules":[],"when":"thread.moved"}]}`) {
 		t.Errorf("the reply is %s", reply.Body)
 	}
 	isReply(t, "another account", rulesOf(t, w, "a2"), http.StatusNotFound, noSuch)
@@ -83,7 +84,7 @@ func TestListRulesOfItsOwn(t *testing.T) {
 	}
 	items[0][rows.Rev] = rows.Text("made-up")
 	w.Put(items[0])
-	if reply := rulesOf(t, w, "a1"); !strings.HasSuffix(reply.Body, `"lists":[{"rules":[],"when":"message.arrives"},{"rules":[],"when":"time.comes"},{"rules":[],"when":"thread.moved"}]}`) {
+	if reply := rulesOf(t, w, "a1"); !strings.HasSuffix(reply.Body, `"lists":[{"rules":[],"when":"message.arrives"},{"rules":[],"when":"message.saved"},{"rules":[],"when":"time.comes"},{"rules":[],"when":"thread.moved"}]}`) {
 		t.Errorf("with no rules, the reply is %s", reply.Body)
 	}
 }

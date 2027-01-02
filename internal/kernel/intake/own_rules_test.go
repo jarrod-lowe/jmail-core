@@ -104,6 +104,8 @@ func TestTheChecksKnowWhatThereIs(t *testing.T) {
 	w.movedTo(got.ThreadID, "spam")
 	w.stores(said(t, 2, "ben"))
 	w.stores(aBuild(t, 3))
+	w.hasStored(ownrules.Of(rules.Rule{ID: "looks", When: ownrules.Saved, Steps: looks[:1]}))
+	w.save(Writing{Key: "k", User: "u1", WantedThread: got.ThreadID, Text: "Made up"})
 
 	for _, m := range registered.All {
 		name, all := m.Module, given[m.Module]

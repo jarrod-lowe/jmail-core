@@ -183,7 +183,7 @@ All Go on `provided.al2023`, arm64, no VPC.
 | core | `ingest` | HTTP API `/sys/v1/*`, IAM | Apart from `api` so a bad `api` release can't stop mail |
 | core | `enrich` | SQS `index`, SQS `summarise` | Embeds, writes vectors, writes summaries. So far (6.4) it has only `index`, and [fills the account's search index](../SEARCH-DESIGN.md#what-enrich-does) |
 | core | `clock` | Scheduler, hourly | Puts a job for each account on `work` (6.25). It can read the accounts' IDs, and nothing else |
-| core | `jobs` | SQS `work`, Step Functions | [Timers](RULES.md#when-its-time-comes) so far (6.25). Later purge, export, [rules for what you save](RULES.md#after-you-save-or-send) and the daily sweep |
+| core | `jobs` | SQS `work`, Step Functions | [Timers](RULES.md#when-its-time-comes) so far (6.25). Later purge, export, the rules for a message that you send, and the daily sweep |
 | email | `receive` | SQS `received` | Parses, uploads, calls `ingest` |
 
 **`jobs` does each job with credentials for only the account that its message names.** That is why `clock` is apart from it (6.25):
@@ -272,7 +272,8 @@ neither matters. Events are listed in [TYPE-CONTRACT.md](TYPE-CONTRACT.md#3-even
 - **Per-account credentials, for `api`.** For each request, rdk's code reads the caller's memberships with the function's
   role. It then calls STS `GetScopedCredentials` (Sydney's endpoint) for credentials limited to one of those accounts: its DynamoDB
   keys, or [its folder of files](DATA-MODEL.md#names-in-files), which it can only read, or its vector index, which it can only
-  search. Rows, files and the index take credentials of their own, so a call that needs no file can't reach one. All of `api`'s credentials,
+  search. Rows, files and the index take credentials of their own, so a call that needs no file can't reach one. Adding a file,
+  for what somebody writes, takes others again (11.1), which can read and replace none. All of `api`'s credentials,
   those below too, may also ask the embedding model and the reranker in Oregon, which are no account's. They are cached until a minute before
   they expire. **Core's own code never has the role's credentials,** so a mistake in it can't reach an account that the
   caller isn't in. It guards against bugs, not against a compromised Lambda. Other credentials, the same for every caller,
@@ -297,7 +298,7 @@ neither matters. Events are listed in [TYPE-CONTRACT.md](TYPE-CONTRACT.md#3-even
 - **Two checks prove it after each deploy.** `GET /sys/v1/checks/limits` has `api` use one account's credentials to try
   another account's rows, files and vector index, directory rows and a scan. `PUT /sys/v1/checks/accounts/{acct}/limits` has `ingest` try another
   account's rows and files, and directory rows. AWS has to refuse each. The second also puts the file there that both try to
-  read, as `api` can write none. The accounts are made up, and `made-up-rows`, a
+  read. The first tries to add one too, which `api` can only do for the caller's accounts (11.1). The accounts are made up, and `made-up-rows`, a
   function that can write nothing else, writes them. The tests don't use them in prod.
 - **The first of those checks takes a login, as `api`'s other calls do.** rdk gives a function one kind of caller, and it
   is `api`'s own credentials that it has to try. Anyone logged in may call it, and it says only how each try ended.
@@ -473,7 +474,7 @@ review, are in [SECURITY.md](SECURITY.md#decisions).
 | 49. Plugins | They receive data from a rule, any data. Like every module they get only their arguments, so a rule passes them a message or a thread, if it has one. Each trigger gives a few values to start from. They ask core the same few questions, with no approval, and reply with data. On or off is for the whole of jmail, and not a user's setting (2026-12-29). [How](MODULES.md#plugins-from-other-repos). **Proposed:** [which two questions](MODULES.md#questions), and [how one is turned off](MODULES.md#turning-a-plugin-off) |
 | 50. Clients | Core supports what a client may want, and never says how it does it (2026-12-29). [How](#invariants) |
 | 51. `startsWith` and `endsWith` | Two more ways to compare text in an `if` (2026-12-29). [How](RULES.md#conditions) |
-| 52. The thread of a message of yours | Rules decide it, like everything else. The call that creates it asks for a thread, `wantedThread`, and a starting rule, "Where you wrote it", accepts that (2026-12-29). [How](RULES.md#after-you-save-or-send). **Proposed:** a note is stored first, and gets its thread a moment later. A message you send gets it just before it goes |
+| 52. The thread of a message of yours | Rules decide it, like everything else. The call that creates it asks for a thread, `wantedThread`, and a starting rule, "Where you wrote it", accepts that (2026-12-29). [How](RULES.md#after-you-save-or-send). A note gets it in the call that saves it (the owner, 2027-01-02). That it gets it a moment later is superseded. **Proposed:** a message you send gets it just before it goes |
 | 53. Deleting by rule | `deleteForGood` works in every list, like any other action (2026-12-29). [How](RULES.md#deleting-for-good). **Proposed:** it deletes the message or the thread, whichever the rule ran for, which is erased 7 days later |
 | 54. One trigger for time | `time.comes` runs for a thread when its timer's time has come, whatever that is for: a day, a delay, or a number of days in a place. Going into spam sets that time (2026-12-29). [How](RULES.md#when-its-time-comes). That the number is an account setting is **superseded by 59** |
 | 55. Moving and joining | `moveThread` moves a thread from any place to any other, and `joinThread` needs no check of the sender. A careful rule looks first (2026-12-29). [Moving](RULES.md#when-your-rule-moves-a-thread). [Joining](RULES.md#joining-a-thread). [What can go wrong](RULES.md#what-core-doesnt-stop) |
@@ -532,7 +533,7 @@ Each check has [the starting rules](RULES.md#the-starting-rules) unchanged, unle
 | Starting rules gone | Each one off or deleted alone, every pair, and all of them. Every message is stored, in one thread and one place, and suspect mail joins nothing. Without "Join", a new message still notifies, in a thread of its own. Without "Summarise", no request goes to a summary model, not from the sweep, and not for a note. Without "Spam check", its plugin isn't called |
 | Deleting by rule | One email deleted as it arrives, in a thread with others: the next step it finished is done, and nothing else of it shows, in search or on a phone. One in no thread makes none. Delivered again, neither returns. No rule for a message deletes a thread. One you send goes, and then your copy does.  An exact copy of mail you sent arrives: no rule runs, and nothing changes but the delivered address. With `if order.number missing` above the delete and `order` down, nothing is deleted.  An undo within 7 days brings each back |
 | Starting rules that change | A new `rev` changes no account's rules. Renaming, moving or turning off a copy doesn't mark it edited, and changing a step does. With the new steps and `rev` in `from`, it is an unedited copy of the new version, in its old place. With only the `rev`, its steps stay. An old `rev` is refused. One that was deleted can be put back. Steps that change without a new `rev` fail a test |
-| Rules for what you save | With a plugin that takes 2 seconds, saving a note is answered as fast as with no rules, with an ID that can be read at once. A note that asks for no thread ends in a new one, in `now`. Killed at any step, called again with the same key, or run twice, there is one message in one thread. Changed before the rules run, they read the change. Deleted before, it is in no thread. With its thread moved by hand meanwhile, the thread stays where you put it. With the rules made to fail every time, the message is in a new thread in `inbox`, with an alarm |
+| Rules for what you save | The answer to saving a note has its thread. A note that asks for a thread is in it, in the place that it was in, and one in trash comes back. A note that asks for none, or for one that is gone, ends in a new one, in `now`. Killed at any step, called again with the same key, or sent twice at once, there is one message in one thread. With a rule that breaks, the rest still run |
 | After everything | With the handler made to fail on every message, or no rules at all, each is in a thread and a place |
 | Contacts | `@shop.example` covers `mail.shop.example`, and not `evil-shop.example`. The closest match wins alone. Two contacts never have one address, also if both ask at once. That `@co.nz` and a shared host are refused is **superseded** |
 | Labels that come with starting rules | The first message of a new account brings the label "Blocked" with the rules, in one commit. An account from before gets it with the rule, in one call. Another label of that name makes it "Blocked 2". Once it is renamed or deleted, nothing makes it again. With no room for it the rule is refused, and mail still arrives |

@@ -50,7 +50,13 @@ func createRule(t *testing.T, request smoke.CoreCreateRuleRequest) *deploytest.R
 }
 
 // ruleIDs are those of the account's rules, in order.
-func ruleIDs(t *testing.T) (ids []string) {
+func ruleIDs(t *testing.T) []string {
+	t.Helper()
+	return ruleIDsFor(t, "message.arrives")
+}
+
+// ruleIDsFor gives those of the made-up account for an event, in order.
+func ruleIDsFor(t *testing.T, event string) (ids []string) {
 	t.Helper()
 	reply := loggedIn(t).ListRules(smoke.CoreListRulesRequest{Acct: madeup.Account})
 	reply.Answered()
@@ -63,13 +69,17 @@ func ruleIDs(t *testing.T) (ids []string) {
 		}
 	}
 	reply.JSON(&got)
-	if len(got.Lists) != 3 || got.Lists[0].When != "message.arrives" {
-		t.Fatalf("there are %d lists", len(got.Lists))
+	for _, list := range got.Lists {
+		if list.When != event {
+			continue
+		}
+		for _, r := range list.Rules {
+			ids = append(ids, r.ID)
+		}
+		return ids
 	}
-	for _, r := range got.Lists[0].Rules {
-		ids = append(ids, r.ID)
-	}
-	return ids
+	t.Fatalf("there is no list for %s", event)
+	return nil
 }
 
 // withoutOurs deletes the rule, if it is there. A test defers it too, and doesn't leave it to Cleanup, as calls fail by then.

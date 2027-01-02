@@ -426,6 +426,101 @@
       ],
       "type": "object"
     },
+    "reply.CreateMessage200": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.SavedMessage"
+        },
+        "CacheControl": {
+          "enum": [
+            "no-store"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "CacheControl",
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.CreateMessage400": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.CreateMessage401": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.AWSRefusal"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.CreateMessage403": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.CreateMessage404": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.CreateMessage409": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.CreateMessage429": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.AWSRefusal"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.CreateMessage500": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
     "reply.CreateRule200": {
       "properties": {
         "Body": {
@@ -2253,6 +2348,29 @@
       ],
       "type": "object"
     },
+    "request.CreateMessage": {
+      "properties": {
+        "Acct": {
+          "maxLength": 64,
+          "pattern": "^[a-z0-9]{1,64}$",
+          "type": "string"
+        },
+        "Body": {
+          "$ref": "#/$defs/schema.NewMessage"
+        },
+        "IdempotencyKey": {
+          "maxLength": 255,
+          "pattern": "^[!-~]{1,255}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "Acct",
+        "IdempotencyKey",
+        "Body"
+      ],
+      "type": "object"
+    },
     "request.CreateRule": {
       "properties": {
         "Acct": {
@@ -3281,6 +3399,9 @@
         "otherAccount": {
           "$ref": "#/$defs/schema.Outcome"
         },
+        "otherFileAdded": {
+          "$ref": "#/$defs/schema.Outcome"
+        },
         "otherFileRead": {
           "$ref": "#/$defs/schema.Outcome"
         },
@@ -3310,6 +3431,7 @@
         "ownRows",
         "ownFilesListed",
         "ownIndexSearched",
+        "otherFileAdded",
         "otherFileRead",
         "otherFilesListed",
         "otherIndexSearched",
@@ -3795,6 +3917,29 @@
       },
       "required": [
         "name"
+      ],
+      "type": "object"
+    },
+    "schema.NewMessage": {
+      "additionalProperties": false,
+      "properties": {
+        "fields": {
+          "$ref": "#/$defs/schema.WrittenFields"
+        },
+        "type": {
+          "maxLength": 32,
+          "pattern": "^[a-z][a-zA-Z0-9]{0,31}$",
+          "type": "string"
+        },
+        "wantedThread": {
+          "maxLength": 64,
+          "pattern": "^[a-z2-7]{26,}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "fields"
       ],
       "type": "object"
     },
@@ -4593,6 +4738,22 @@
       ],
       "type": "object"
     },
+    "schema.SavedMessage": {
+      "properties": {
+        "messageId": {
+          "pattern": "^[a-z2-7]{26}$",
+          "type": "string"
+        },
+        "thread": {
+          "$ref": "#/$defs/schema.ListedThread"
+        }
+      },
+      "required": [
+        "messageId",
+        "thread"
+      ],
+      "type": "object"
+    },
     "schema.SearchFilters": {
       "additionalProperties": false,
       "properties": {
@@ -5146,6 +5307,40 @@
       "required": [
         "version",
         "languages"
+      ],
+      "type": "object"
+    },
+    "schema.WrittenFields": {
+      "additionalProperties": false,
+      "properties": {
+        "subject": {
+          "maxLength": 1000,
+          "type": "string"
+        },
+        "text": {
+          "$ref": "#/$defs/schema.WrittenText"
+        }
+      },
+      "type": "object"
+    },
+    "schema.WrittenText": {
+      "additionalProperties": false,
+      "properties": {
+        "format": {
+          "enum": [
+            "text/plain",
+            "text/html"
+          ],
+          "type": "string"
+        },
+        "value": {
+          "maxLength": 50000,
+          "type": "string"
+        }
+      },
+      "required": [
+        "format",
+        "value"
       ],
       "type": "object"
     }

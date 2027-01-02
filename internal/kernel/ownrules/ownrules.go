@@ -27,6 +27,7 @@ import (
 // The triggers of rules.
 const (
 	Arrives   = "message.arrives" // for each message that arrives
+	Saved     = "message.saved"   // for each message that a person saves
 	TimeComes = "time.comes"      // for each thread whose timer has come
 	Moved     = "thread.moved"    // for each thread whose place has changed, whoever changed it
 )

@@ -3,10 +3,15 @@
 package tries
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
 	"errors"
 	"log/slog"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/smithy-go"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
 	"github.com/jarrod-lowe/jmail-core/rdk-managed/lambdalimits"
@@ -30,6 +35,20 @@ func Outcome(ctx context.Context, try string, err error) string {
 	}
 	slog.ErrorContext(ctx, "a try to pass the limits failed, and was not refused", "try", try, "error", err)
 	return Failed
+}
+
+// AddFile adds a small file, unless it is there already. S3 says that only to those who may add it.
+func AddFile(ctx context.Context, client *s3.Client, bucket, name string) error {
+	data := []byte("made up")
+	hash := sha256.Sum256(data)
+	_, err := client.PutObject(ctx, &s3.PutObjectInput{
+		Bucket: &bucket, Key: &name, Body: bytes.NewReader(data), IfNoneMatch: aws.String("*"),
+		ContentType: aws.String("text/plain"), ChecksumSHA256: aws.String(base64.StdEncoding.EncodeToString(hash[:])),
+	})
+	if answer, ok := errors.AsType[smithy.APIError](err); ok && answer.ErrorCode() == "PreconditionFailed" {
+		return nil
+	}
+	return err
 }
 
 // denied says whether AWS refused the credentials. DynamoDB and S3 have a code each for that.

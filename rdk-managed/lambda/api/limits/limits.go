@@ -23,6 +23,8 @@ type Limits interface {
 	// Manifests is the limit manifests: What each type registered, to read, and nothing else. None of it is an account's
 	// It is the same for every caller.
 	Manifests(ctx context.Context) (aws.Config, error)
+	// NewFiles is the limit new-files: Adding files to one of the caller's accounts, and changing or reading none
+	NewFiles(ctx context.Context, id string) (aws.Config, error)
 	// OneAccount is the limit one-account: The rows of one of the caller's accounts, and nothing else
 	OneAccount(ctx context.Context, id string) (aws.Config, error)
 	// OwnLogin is the limit own-login: The rows of the caller's own login, to read, and nothing else. They say which user it is
@@ -50,6 +52,14 @@ var limitManifests = lambdalimits.Limit{
 	Name:   "manifests",
 	Policy: `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["dynamodb:BatchGetItem","dynamodb:ConditionCheckItem","dynamodb:GetItem","dynamodb:Query"],"Resource":"${env:MAIN_TABLE_ARN}","Condition":{"ForAllValues:StringLike":{"dynamodb:LeadingKeys":"MODULES"},"Null":{"dynamodb:LeadingKeys":"false"}}},{"Effect":"Allow","Action":["appsync:EventPublish","bedrock:InvokeModel","bedrock:InvokeModelWithResponseStream"],"Resource":"*"}]}`,
 	Values: []lambdalimits.Value{},
+}
+
+var limitNewFiles = lambdalimits.Limit{
+	Name:   "new-files",
+	Policy: `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"s3:PutObject","Resource":"${env:FILES_BUCKET_ARN}/mail/${account}/*","Condition":{"Null":{"s3:if-none-match":"false"}}},{"Effect":"Allow","Action":"s3:PutObject","Resource":"${env:FILES_BUCKET_ARN}/mail/${account}/*","Condition":{"Bool":{"s3:ObjectCreationOperation":"false"}}},{"Effect":"Allow","Action":"s3:AbortMultipartUpload","Resource":"${env:FILES_BUCKET_ARN}/mail/${account}/*"},{"Effect":"Allow","Action":["appsync:EventPublish","bedrock:InvokeModel","bedrock:InvokeModelWithResponseStream"],"Resource":"*"}]}`,
+	Values: []lambdalimits.Value{
+		lambdalimits.RowID("account"),
+	},
 }
 
 var limitOneAccount = lambdalimits.Limit{
@@ -103,6 +113,7 @@ var rowsAccounts = lambdalimits.Rows{
 type Reader[In any] struct {
 	rowsAccounts     *lambdalimits.RowReader[In]
 	limitManifests   *lambdalimits.Limiter[In]
+	limitNewFiles    *lambdalimits.RowLimiter[In]
 	limitOneAccount  *lambdalimits.RowLimiter[In]
 	limitOwnLogin    *lambdalimits.Limiter[In]
 	limitSearchIndex *lambdalimits.RowLimiter[In]
@@ -117,6 +128,9 @@ func New[In any]() (*Reader[In], error) {
 		return nil, err
 	}
 	if r.limitManifests, err = lambdalimits.New[In](limitManifests); err != nil {
+		return nil, err
+	}
+	if r.limitNewFiles, err = lambdalimits.NewByRow(limitNewFiles, r.rowsAccounts); err != nil {
 		return nil, err
 	}
 	if r.limitOneAccount, err = lambdalimits.NewByRow(limitOneAccount, r.rowsAccounts); err != nil {
@@ -148,6 +162,9 @@ func (r *Reader[In]) Read(ctx context.Context, in In) (Limits, error) {
 	if c.rowsAccounts, err = r.rowsAccounts.Read(ctx, in); err != nil {
 		return nil, err
 	}
+	if c.limitNewFiles, err = r.limitNewFiles.Read(ctx, in, c.rowsAccounts); err != nil {
+		return nil, err
+	}
 	if c.limitOneAccount, err = r.limitOneAccount.Read(ctx, in, c.rowsAccounts); err != nil {
 		return nil, err
 	}
@@ -168,6 +185,9 @@ func Check[In any]() error {
 	if err := lambdalimits.Check[In](limitManifests); err != nil {
 		return err
 	}
+	if err := lambdalimits.Check[In](limitNewFiles); err != nil {
+		return err
+	}
 	if err := lambdalimits.Check[In](limitOneAccount); err != nil {
 		return err
 	}
@@ -186,6 +206,7 @@ func Check[In any]() error {
 type caller struct {
 	rowsAccounts     *lambdalimits.IDs
 	limitManifests   *lambdalimits.Caller
+	limitNewFiles    *lambdalimits.RowCaller
 	limitOneAccount  *lambdalimits.RowCaller
 	limitOwnLogin    *lambdalimits.Caller
 	limitSearchIndex *lambdalimits.RowCaller
@@ -194,6 +215,10 @@ type caller struct {
 
 func (c caller) Manifests(ctx context.Context) (aws.Config, error) {
 	return c.limitManifests.Config(ctx)
+}
+
+func (c caller) NewFiles(ctx context.Context, id string) (aws.Config, error) {
+	return c.limitNewFiles.Config(ctx, id)
 }
 
 func (c caller) OneAccount(ctx context.Context, id string) (aws.Config, error) {

@@ -24,7 +24,7 @@ func Core(t testing.TB) CoreClient {
 }
 
 // LoggedInAs is a client that sends a token of the test login with each call that takes one:
-// PutBrowserRows CheckLimits PutMadeUpRows ListContacts CreateContact DeleteContact ChangeContact FindContact LinkFiles ListLabels CreateLabel DeleteLabel RenameLabel RestoreLabel GetContent ModifyMessages ListRules CreateRule DeleteRule ChangeRule Search ListThreads GetThread ModifyThreads ListDefaultRules ListRuleParts Startup Words. It signs any others.
+// PutBrowserRows CheckLimits PutMadeUpRows ListContacts CreateContact DeleteContact ChangeContact FindContact LinkFiles ListLabels CreateLabel DeleteLabel RenameLabel RestoreLabel CreateMessage GetContent ModifyMessages ListRules CreateRule DeleteRule ChangeRule Search ListThreads GetThread ModifyThreads ListDefaultRules ListRuleParts Startup Words. It signs any others.
 func (c CoreClient) LoggedInAs(login deploytest.Login) CoreClient {
 	return CoreClient{c.client.LoggedInAs(login)}
 }
@@ -614,6 +614,48 @@ func (c CoreClient) RestoreLabel(request CoreRestoreLabelRequest) *deploytest.Re
 		Call:   "restoreLabel",
 		Method: "POST",
 		Path:   "/v1/accounts/{acct}/labels:restore",
+		Variables: map[string]string{
+			"acct": request.Acct,
+		},
+		Query:       request.Query,
+		Header:      request.Header,
+		Login:       true,
+		Body:        request.Body,
+		ContentType: "application/json",
+	})
+}
+
+// CoreCreateMessageRequest is a request for createMessage.
+type CoreCreateMessageRequest struct {
+	Acct   string // {acct} in the path
+	Query  url.Values
+	Header http.Header
+	// Body is sent as it is if it is a []byte, and in JSON if it is anything else but nil.
+	Body any
+}
+
+// CreateMessage sends POST /v1/accounts/{acct}/messages. The call takes a login token of people with the scope api: see LoggedInAs.
+//
+// For a type whose form has the `finish` `save`, such as a note. Nobody outside the account gets the message, and it is never
+// unread. `fields` has what was filled in, and nothing for a field that is empty.
+//
+// The account's rules for the event `message.saved` choose the thread, and the one in `wantedThread` is only what the
+// message asks for. The answer has the thread that it is in. If the thread that it asks for is gone, it is saved in another.
+//
+// A repeat with the same `Idempotency-Key` saves no other message, and gives the one that was saved, with its thread as it is
+// then. If that is gone since, it gets a 404. After an error in the 500s, or no answer, the message may have been saved: send
+// it again with the same key.
+//
+// A 400 names each thing that is wrong, and `why` says what: `/type` is `notThere`, or has `noForm`, or is `notYet` possible.
+// A field, such as `/fields/text`, is `missing`, `tooLong`, `malformed`, or `notInForm`, as is a `format` that the form
+// doesn't take. A 409 that names `Idempotency-Key` means that the key was used for another request. A 409 with no `fields`
+// means that other changes kept getting in the way, and nothing was saved: try again. An account that isn't the caller's gets
+// a 404.
+func (c CoreClient) CreateMessage(request CoreCreateMessageRequest) *deploytest.Reply {
+	return c.client.Send(deploytest.Request{
+		Call:   "createMessage",
+		Method: "POST",
+		Path:   "/v1/accounts/{acct}/messages",
 		Variables: map[string]string{
 			"acct": request.Acct,
 		},

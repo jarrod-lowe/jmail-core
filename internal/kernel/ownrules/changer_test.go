@@ -177,7 +177,7 @@ func TestDeletingRules(t *testing.T) {
 	if ids, _ := w.runs(); len(ids) != 0 {
 		t.Errorf("those that run are %q", ids)
 	}
-	if stored := w.stored(); len(stored) != 3 { // the order, and those for when time comes and a thread moves
+	if stored := w.stored(); len(stored) != 5 { // the order, and those for what is saved, when time comes and a thread moves
 		t.Fatalf("there are %d rows", len(stored))
 	}
 }
@@ -328,7 +328,7 @@ func TestTwoChangesAtOnce(t *testing.T) {
 	})
 	all.Wait()
 	ids := w.ids()
-	if len(ids) != 11 || slices.Contains(ids, "join") || len(w.stored()) != 14 {
+	if len(ids) != 11 || slices.Contains(ids, "join") || len(w.stored()) != 16 {
 		t.Errorf("the rules are %q", ids)
 	}
 }

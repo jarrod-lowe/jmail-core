@@ -67,6 +67,21 @@
       {"if": ["thread.place", "is", [{"id": "archive"}, {"id": "trash"}]]},
       {"do": "moveThread", "args": {"thread": {"ref": "message.thread"}, "place": {"id": "inbox"}}}
     ]},
+  {"id": "where-you-wrote-it", "rev": 1, "when": "message.saved", "name": "Where you wrote it",
+    "description": "What you write in a thread stays in it. Below your rules that join, so theirs is the first choice of thread.",
+    "steps": [
+      {"run": "message", "args": {"message": {"ref": "trigger.message"}}},
+      {"if": ["message.wantedThread", "exists"]},
+      {"do": "joinThread", "args": {"message": {"ref": "trigger.message"}, "thread": {"ref": "message.wantedThread"}}}
+    ]},
+  {"id": "new-thread-of-yours", "rev": 1, "when": "message.saved", "name": "New thread of yours",
+    "description": "What you write anywhere else starts a thread, and that is something to do now.",
+    "steps": [
+      {"run": "message", "args": {"message": {"ref": "trigger.message"}}},
+      {"if": ["message.thread", "missing"]},
+      {"do": "joinThread", "args": {"message": {"ref": "trigger.message"}, "thread": {"id": "new"}}},
+      {"do": "moveThread", "args": {"thread": {"ref": "joinThread.thread"}, "place": {"id": "now"}}}
+    ]},
   {"id": "its-time", "rev": 2, "when": "time.comes", "name": "Its time",
     "description": "A thread that you put off comes back when its time comes.",
     "steps": [
