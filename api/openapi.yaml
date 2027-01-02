@@ -181,7 +181,7 @@ paths:
       operationId: listThreads
       security: [{ login: [api] }]
       tags: [client]
-      summary: Lists the threads of a place or a label, of everything or of what is unread
+      summary: Lists the threads of a place or a label, of everything or of what is unseen
       description: |
         Gives up to 50, the one with the latest message first, and with `before` the next ones. Reading on until `more` is
         false gives each thread of the list once. A thread that gets a message meanwhile goes to the front, so the first page
@@ -193,7 +193,7 @@ paths:
           required: true
           description: |
             Which list: the ID of a place, as startup gives them, or of one of the account's own labels, or `flagged`, `all`
-            or `unread`. Threads in trash or spam are only in the lists of those two places
+            or `unseen`. Threads in trash or spam are only in the lists of those two places
           schema: { type: string, maxLength: 32, pattern: "^[a-z][a-zA-Z0-9_]*$" }
           example: inbox
         - { $ref: "#/components/parameters/Before" }
@@ -219,13 +219,13 @@ paths:
         there are fewer, and `more` is true. Reading on until `more` is false gives each message once, but for those that
         come in meanwhile. A thread that isn't there, and an account that isn't the caller's, get a 404.
 
-        Reading a thread doesn't mark it as read.
+        Reading a thread doesn't mark it as seen.
       parameters:
         - name: content
           in: query
           description: |
-            With `auto`, the latest message of the thread and the newest unread ones come with their bodies, up to 5 in all.
-            With `before` too, the latest isn't there, so only unread ones do. Without `content`, no message does
+            With `auto`, the latest message of the thread and the newest unseen ones come with their bodies, up to 5 in all.
+            With `before` too, the latest isn't there, so only unseen ones do. Without `content`, no message does
           schema: { type: string, enum: [auto] }
           example: auto
         - { $ref: "#/components/parameters/Before" }
@@ -272,18 +272,18 @@ paths:
       operationId: modifyThreads
       security: [{ login: [api] }]
       tags: [client]
-      summary: Moves threads, marks them read or unread, puts labels on them, and puts them off until a time
+      summary: Moves threads, marks them seen or unseen, puts labels on them, and puts them off until a time
       description: |
-        Each thread has at least one of `place`, to move it there, `read`, `putOn`, `takeOff`, `timer`, and `clearTimer` that is
+        Each thread has at least one of `place`, to move it there, `seen`, `putOn`, `takeOff`, `timer`, and `clearTimer` that is
         true. The reply gives each one as it is now, which may not be as asked.
 
         A thread is in one place at a time. To undo a move, move it back to where it was, which is `from` in its new place's
-        label, with the `timer` that it had, and with `read` as false if it was unread. A thread that is in the place already stays
+        label, with the `timer` that it had, and with `seen` as false if it was unseen. A thread that is in the place already stays
         there.
 
         When a thread's place has changed, whoever changed it, the account's rules for the event `thread.moved` run on it once, as
-        part of the same change. So the reply has what they did. An account's first rules mark a thread read that a person
-        moves to `archive`. If the change has `read`, no rule marks the thread.
+        part of the same change. So the reply has what they did. An account's first rules mark a thread seen that a person
+        moves to `archive`. If the change has `seen`, no rule marks the thread.
 
         A thread in any place can have a timer, which is a time and some values. Moving a thread to another place clears its timer,
         whoever moves it, unless the same change sets one. A new message clears it only if a rule then moves the thread. A rule can
@@ -294,9 +294,9 @@ paths:
         and its timer is gone. They can read its `values`, which mean nothing to core. An account's first rules move the thread to
         the place whose ID is the value `next`, if it has one. If no rule moves it, it stays where it is, without a timer.
 
-        A thread is unread if any message that came in to it is. Marking it read marks every message that the client had, as
-        `arrived` says, and those that came later stay as they are. So the thread stays unread if one of them is. Marking it
-        unread marks only the last message that came in, and changes nothing if none did. To mark others, use modifyMessages.
+        A thread is unseen if any message that came in to it is. Marking it seen marks every message that the client had, as
+        `arrived` says, and those that came later stay as they are. So the thread stays unseen if one of them is. Marking it
+        unseen marks only the last message that came in, and changes nothing if none did. To mark others, use modifyMessages.
 
         A thread can have `flagged` and up to 9 of the account's own labels. The deleted ones count, until they are taken off.
         Putting on a label that is on already changes nothing, nor does taking off one that isn't. A thread keeps its
@@ -343,14 +343,14 @@ paths:
       operationId: modifyMessages
       security: [{ login: [api] }]
       tags: [client]
-      summary: Marks some messages of a thread read or unread
+      summary: Marks some messages of a thread seen or unseen
       description: |
-        The thread's other messages stay as they are. The thread is unread if any message that came in to it is, and the reply
+        The thread's other messages stay as they are. The thread is unseen if any message that came in to it is, and the reply
         gives it as it is now. Either all of the change is made or none of it.
 
         A thread or a message that isn't there, a message that isn't in the thread, and an account that isn't the caller's get
         a 404. A 400 names each message that can't be marked, such as `/messages/1`: one that is in the list already, or that
-        the account sent, as those are always read.
+        the account sent, as those are always seen.
 
         For 24 hours, a repeat with the same `Idempotency-Key` changes nothing, and gives the thread as it is then. After an
         error in the 500s, or no answer, the change may have been made: send it again with the same key.
@@ -389,7 +389,7 @@ paths:
         threads with messages from that sender are listed, those with the newest such message first. Messages from before core
         kept a list for each address aren't there.
 
-        Places, labels, unread and flagged are about the message's thread as it is now. One of the account's own labels that isn't
+        Places, labels, unseen and flagged are about the message's thread as it is now. One of the account's own labels that isn't
         there or is deleted gets a 404, and a place that there isn't a 400.
 
         If the text has a code, an address or something in double quotes, the words count for more. A phrase in quotes isn't
@@ -681,7 +681,7 @@ paths:
       summary: Saves a message that somebody wrote
       description: |
         For a type whose form has the `finish` `save`, such as a note. Nobody outside the account gets the message, and it is never
-        unread. `fields` has what was filled in, and nothing for a field that is empty.
+        unseen. `fields` has what was filled in, and nothing for a field that is empty.
 
         The account's rules for the event `message.saved` choose the thread, and the one in `wantedThread` is only what the
         message asks for. The answer has the thread that it is in. If the thread that it asks for is gone, it is saved in another.
@@ -1320,7 +1320,7 @@ components:
         accounts:
           type: array
           items: { $ref: "#/components/schemas/Account" }
-          examples: [[{ id: madeup1, name: Made up, language: en, timeZone: Pacific/Auckland, dayStartsAt: 7, liveChannel: /madeup-live/changes/madeup1, counts: [{ list: inbox, total: 0, unread: 0 }], totals: { inbox: { total: 0, unread: 0 } }, inbox: { threads: [], more: false }, labels: [{ id: lb_mfrggzdfmztwq2lknnwg23tpob, name: Travel }], types: [{ type: madeup, create: false, why: notYet }] }]]
+          examples: [[{ id: madeup1, name: Made up, language: en, timeZone: Pacific/Auckland, dayStartsAt: 7, liveChannel: /madeup-live/changes/madeup1, counts: [{ list: inbox, total: 0, unseen: 0 }], totals: { inbox: { total: 0, unseen: 0 } }, inbox: { threads: [], more: false }, labels: [{ id: lb_mfrggzdfmztwq2lknnwg23tpob, name: Travel }], types: [{ type: madeup, create: false, why: notYet }] }]]
         places:
           type: array
           description: Every place that a thread can be in, which are the same for each account, in their `order`
@@ -1594,10 +1594,10 @@ components:
         counts:
           type: array
           description: |
-            How many threads its lists have, each list once: `unread`, and every place but `archive`, `trash` and `spam`. There
+            How many threads its lists have, each list once: `unseen`, and every place but `archive`, `trash` and `spam`. There
             may be new ones
           items: { $ref: "#/components/schemas/ListCount" }
-          examples: [[{ list: inbox, total: 2, unread: 1 }, { list: unread, total: 1, unread: 1 }]]
+          examples: [[{ list: inbox, total: 2, unseen: 1 }, { list: unseen, total: 1, unseen: 1 }]]
         totals: { $ref: "#/components/schemas/PlaceTotals" }
         inbox: { $ref: "#/components/schemas/ThreadPage" }
         labels:
@@ -1654,12 +1654,12 @@ components:
     Label:
       type: object
       description: A label that a person made, and how many threads it is on
-      required: [id, name, total, unread]
+      required: [id, name, total, unseen]
       properties:
         id: { $ref: "#/components/schemas/LabelId" }
         name: { $ref: "#/components/schemas/LabelText" }
         total: { type: integer, format: int64, description: "How many threads it is on, less those in trash or spam", minimum: 0, examples: [2] }
-        unread: { type: integer, format: int64, description: How many of those are unread, minimum: 0, examples: [1] }
+        unseen: { type: integer, format: int64, description: How many of those are unseen, minimum: 0, examples: [1] }
         deleted:
           type: string
           format: date-time
@@ -1676,7 +1676,7 @@ components:
           description: In the order of their names, in which capital letters make no difference
           maxItems: 200
           items: { $ref: "#/components/schemas/Label" }
-          examples: [[{ id: lb_mfrggzdfmztwq2lknnwg23tpob, name: Travel, total: 2, unread: 1 }]]
+          examples: [[{ id: lb_mfrggzdfmztwq2lknnwg23tpob, name: Travel, total: 2, unseen: 1 }]]
     RuleId:
       type: string
       description: The rule's ID, which never changes
@@ -2328,7 +2328,7 @@ components:
     ListCount:
       type: object
       description: A list, and how many threads it has
-      required: [list, total, unread]
+      required: [list, total, unseen]
       properties:
         list:
           type: string
@@ -2337,7 +2337,7 @@ components:
           pattern: "^[a-z][a-zA-Z0-9]*$"
           examples: [inbox]
         total: { type: integer, format: int64, description: All of them, minimum: 0, examples: [2] }
-        unread: { type: integer, format: int64, description: Those that are unread, minimum: 0, examples: [1] }
+        unseen: { type: integer, format: int64, description: Those that are unseen, minimum: 0, examples: [1] }
     PlaceTotals:
       type: object
       deprecated: true
@@ -2348,10 +2348,10 @@ components:
     Totals:
       type: object
       description: How many threads a list has
-      required: [total, unread]
+      required: [total, unseen]
       properties:
         total: { type: integer, format: int64, description: As in ListCount, minimum: 0, examples: [2] }
-        unread: { type: integer, format: int64, description: The unread ones of those, minimum: 0, examples: [1] }
+        unseen: { type: integer, format: int64, description: The unseen ones of those, minimum: 0, examples: [1] }
     ThreadPage:
       type: object
       description: Some threads of a list, one after the other
@@ -2432,7 +2432,7 @@ components:
           maxItems: 10
           items: { $ref: "#/components/schemas/LabelId" }
           examples: [[lb_mfrggzdfmztwq2lknnwg23tpob]]
-        unread: { type: boolean, description: "Always true: the thread is unread", enum: [true], examples: [true] }
+        unseen: { type: boolean, description: "Always true: the thread is unseen", enum: [true], examples: [true] }
         flagged: { type: boolean, description: "Always true: the thread has the label `flagged`", enum: [true], examples: [true] }
     SearchResults:
       type: object
@@ -2467,7 +2467,7 @@ components:
           type: boolean
           description: |
             Always true: some threads that fit may be missing. Over 500 messages, fewer if they are long, or very many threads, fit
-            the `places`, `labels`, `unread` and `flagged`, so threads that don't were left out of what was found. Narrower
+            the `places`, `labels`, `unseen` and `flagged`, so threads that don't were left out of what was found. Narrower
             filters or times help
           enum: [true]
           examples: [true]
@@ -2506,7 +2506,7 @@ components:
     ListedThread:
       type: object
       description: What a list shows of a thread
-      required: [id, rev, subject, people, preview, senderKind, unread, lastAt, count, types, place, labels, arrived]
+      required: [id, rev, subject, people, preview, senderKind, seen, lastAt, count, types, place, labels, arrived]
       properties:
         id: { type: string, description: The thread's ID, pattern: "^[a-z2-7]{26,}$", examples: [mfrggzdfmztwq2lknnwg23tpob] }
         rev:
@@ -2530,7 +2530,7 @@ components:
           examples: [This is made up.]
         senderKind: { $ref: "#/components/schemas/SenderKind" }
         about: { $ref: "#/components/schemas/MessageAbout" }
-        unread: { type: boolean, description: Whether the thread is unread, examples: [true] }
+        seen: { type: boolean, description: "Whether the thread is seen. It is unseen if any message that came in to it is", examples: [false] }
         lastAt:
           type: string
           format: date-time
@@ -2541,7 +2541,7 @@ components:
           type: integer
           format: int64
           description: |
-            Goes up by one for each message that comes in to it. To move it or mark it read, give this back, so that core knows
+            Goes up by one for each message that comes in to it. To move it or mark it seen, give this back, so that core knows
             which messages the client had. Use it for nothing else
           minimum: 0
           examples: [1]
@@ -2558,7 +2558,7 @@ components:
         labels:
           type: array
           description: |
-            The labels that are on it, in the order of their IDs. Its place is one of them. `all` and `unread` aren't, as they
+            The labels that are on it, in the order of their IDs. Its place is one of them. `all` and `unseen` aren't, as they
             are worked out
           items: { $ref: "#/components/schemas/ThreadLabel" }
           examples: [[{ id: archive, by: you, at: "2026-12-30T00:15:00.123Z", from: inbox }]]
@@ -2644,7 +2644,7 @@ components:
         - participants
         - participantCount
         - deliveredTo
-        - read
+        - seen
         - senderVerified
         - senderKind
         - suspect
@@ -2678,7 +2678,7 @@ components:
           # Accepted: core takes any kind of address, and each kind has a form of its own.
           items: { type: string, x-lint-ignore: owasp-string-restricted }
           examples: [[someone@madeup.example]]
-        read: { type: boolean, description: Whether it is read, examples: [false] }
+        seen: { type: boolean, description: "Whether it is seen. What the account sent always is", examples: [false] }
         senderVerified:
           type: string
           description: Whether its type can vouch for who it says it is from
@@ -2884,11 +2884,11 @@ components:
           minItems: 1
           maxItems: 100
           items: { $ref: "#/components/schemas/ThreadChange" }
-          examples: [[{ id: mfrggzdfmztwq2lknnwg23tpob, read: true, arrived: 1 }]]
+          examples: [[{ id: mfrggzdfmztwq2lknnwg23tpob, seen: true, arrived: 1 }]]
     ThreadChange:
       type: object
       description: |
-        A change to one thread. It has at least one of `place`, `read`, `putOn`, `takeOff`, `timer`, and `clearTimer` that is true
+        A change to one thread. It has at least one of `place`, `seen`, `putOn`, `takeOff`, `timer`, and `clearTimer` that is true
       additionalProperties: false
       required: [id]
       properties:
@@ -2901,15 +2901,15 @@ components:
           maxLength: 32
           pattern: "^[a-z][a-zA-Z0-9]*$"
           examples: [archive]
-        read: { type: boolean, description: Whether to mark it read or unread, examples: [true] }
+        seen: { type: boolean, description: Whether to mark it seen or unseen, examples: [true] }
         arrived:
           type: integer
           format: int64
           description: |
-            The `arrived` of the thread as the client has it. Moving it needs this, and so does marking it read. Otherwise it
+            The `arrived` of the thread as the client has it. Moving it needs this, and so does marking it seen. Otherwise it
             counts for nothing. If more has come in since, a move is made as though that came just after it. So the thread may
             be somewhere else than was asked for: look at its `place` in the answer. But it doesn't move to `trash` or `spam`,
-            or if more than 100 messages came in. Marking read marks only the messages that the client had
+            or if more than 100 messages came in. Marking seen marks only the messages that the client had
           minimum: 0
           maximum: 9007199254740991 # the most that JavaScript has exactly
           examples: [1]
@@ -3000,7 +3000,7 @@ components:
       type: object
       description: How to mark some messages of one thread
       additionalProperties: false
-      required: [thread, messages, read]
+      required: [thread, messages, seen]
       properties:
         thread: { type: string, description: The thread that they are in, maxLength: 64, pattern: "^[a-z2-7]{26,}$", examples: [mfrggzdfmztwq2lknnwg23tpob] }
         messages:
@@ -3010,7 +3010,7 @@ components:
           maxItems: 100
           items: { type: string, maxLength: 26, pattern: "^[a-z2-7]{26}$" }
           examples: [[mfrggzdfmztwq2lknnwg23tpob]]
-        read: { type: boolean, description: Whether to mark them read or unread, examples: [false] }
+        seen: { type: boolean, description: Whether to mark them seen or unseen, examples: [false] }
     NewMessage:
       type: object
       description: A message that a person wrote

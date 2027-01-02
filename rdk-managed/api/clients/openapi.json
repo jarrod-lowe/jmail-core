@@ -435,18 +435,18 @@
         "description": "An account that the caller is a member of",
         "properties": {
           "counts": {
-            "description": "How many threads its lists have, each list once: `unread`, and every place but `archive`, `trash` and `spam`. There\nmay be new ones\n",
+            "description": "How many threads its lists have, each list once: `unseen`, and every place but `archive`, `trash` and `spam`. There\nmay be new ones\n",
             "examples": [
               [
                 {
                   "list": "inbox",
                   "total": 2,
-                  "unread": 1
+                  "unseen": 1
                 },
                 {
-                  "list": "unread",
+                  "list": "unseen",
                   "total": 1,
-                  "unread": 1
+                  "unseen": 1
                 }
               ]
             ],
@@ -2071,8 +2071,8 @@
             "minimum": 0,
             "type": "integer"
           },
-          "unread": {
-            "description": "How many of those are unread",
+          "unseen": {
+            "description": "How many of those are unseen",
             "examples": [
               1
             ],
@@ -2085,7 +2085,7 @@
           "id",
           "name",
           "total",
-          "unread"
+          "unseen"
         ],
         "type": "object"
       },
@@ -2122,7 +2122,7 @@
                   "id": "lb_mfrggzdfmztwq2lknnwg23tpob",
                   "name": "Travel",
                   "total": 2,
-                  "unread": 1
+                  "unseen": 1
                 }
               ]
             ],
@@ -2245,8 +2245,8 @@
             "minimum": 0,
             "type": "integer"
           },
-          "unread": {
-            "description": "Those that are unread",
+          "unseen": {
+            "description": "Those that are unseen",
             "examples": [
               1
             ],
@@ -2258,7 +2258,7 @@
         "required": [
           "list",
           "total",
-          "unread"
+          "unseen"
         ],
         "type": "object"
       },
@@ -2269,7 +2269,7 @@
             "$ref": "#/components/schemas/MessageAbout"
           },
           "arrived": {
-            "description": "Goes up by one for each message that comes in to it. To move it or mark it read, give this back, so that core knows\nwhich messages the client had. Use it for nothing else\n",
+            "description": "Goes up by one for each message that comes in to it. To move it or mark it seen, give this back, so that core knows\nwhich messages the client had. Use it for nothing else\n",
             "examples": [
               1
             ],
@@ -2295,7 +2295,7 @@
             "type": "string"
           },
           "labels": {
-            "description": "The labels that are on it, in the order of their IDs. Its place is one of them. `all` and `unread` aren't, as they\nare worked out\n",
+            "description": "The labels that are on it, in the order of their IDs. Its place is one of them. `all` and `unseen` aren't, as they\nare worked out\n",
             "examples": [
               [
                 {
@@ -2359,6 +2359,13 @@
             "pattern": "^[A-Z2-7]{26,}$",
             "type": "string"
           },
+          "seen": {
+            "description": "Whether the thread is seen. It is unseen if any message that came in to it is",
+            "examples": [
+              false
+            ],
+            "type": "boolean"
+          },
           "senderKind": {
             "$ref": "#/components/schemas/SenderKind"
           },
@@ -2386,13 +2393,6 @@
               "$ref": "#/components/schemas/TypeCount"
             },
             "type": "array"
-          },
-          "unread": {
-            "description": "Whether the thread is unread",
-            "examples": [
-              true
-            ],
-            "type": "boolean"
           }
         },
         "required": [
@@ -2402,7 +2402,7 @@
           "people",
           "preview",
           "senderKind",
-          "unread",
+          "seen",
           "lastAt",
           "count",
           "types",
@@ -2648,8 +2648,8 @@
             "maxItems": 100,
             "type": "array"
           },
-          "read": {
-            "description": "Whether it is read",
+          "seen": {
+            "description": "Whether it is seen. What the account sent always is",
             "examples": [
               false
             ],
@@ -2717,7 +2717,7 @@
           "participants",
           "participantCount",
           "deliveredTo",
-          "read",
+          "seen",
           "senderVerified",
           "senderKind",
           "suspect",
@@ -3000,8 +3000,8 @@
             "minItems": 1,
             "type": "array"
           },
-          "read": {
-            "description": "Whether to mark them read or unread",
+          "seen": {
+            "description": "Whether to mark them seen or unseen",
             "examples": [
               false
             ],
@@ -3020,7 +3020,7 @@
         "required": [
           "thread",
           "messages",
-          "read"
+          "seen"
         ],
         "type": "object"
       },
@@ -4813,8 +4813,8 @@
             "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-5][0-9](\\.[0-9]{1,9})?Z$",
             "type": "string"
           },
-          "unread": {
-            "description": "Always true: the thread is unread",
+          "unseen": {
+            "description": "Always true: the thread is unseen",
             "enum": [
               true
             ],
@@ -4906,7 +4906,7 @@
             "type": "string"
           },
           "incomplete": {
-            "description": "Always true: some threads that fit may be missing. Over 500 messages, fewer if they are long, or very many threads, fit\nthe `places`, `labels`, `unread` and `flagged`, so threads that don't were left out of what was found. Narrower\nfilters or times help\n",
+            "description": "Always true: some threads that fit may be missing. Over 500 messages, fewer if they are long, or very many threads, fit\nthe `places`, `labels`, `unseen` and `flagged`, so threads that don't were left out of what was found. Narrower\nfilters or times help\n",
             "enum": [
               true
             ],
@@ -4972,7 +4972,7 @@
                     {
                       "list": "inbox",
                       "total": 0,
-                      "unread": 0
+                      "unseen": 0
                     }
                   ],
                   "dayStartsAt": 7,
@@ -4994,7 +4994,7 @@
                   "totals": {
                     "inbox": {
                       "total": 0,
-                      "unread": 0
+                      "unseen": 0
                     }
                   },
                   "types": [
@@ -5082,10 +5082,10 @@
       },
       "ThreadChange": {
         "additionalProperties": false,
-        "description": "A change to one thread. It has at least one of `place`, `read`, `putOn`, `takeOff`, `timer`, and `clearTimer` that is true\n",
+        "description": "A change to one thread. It has at least one of `place`, `seen`, `putOn`, `takeOff`, `timer`, and `clearTimer` that is true\n",
         "properties": {
           "arrived": {
-            "description": "The `arrived` of the thread as the client has it. Moving it needs this, and so does marking it read. Otherwise it\ncounts for nothing. If more has come in since, a move is made as though that came just after it. So the thread may\nbe somewhere else than was asked for: look at its `place` in the answer. But it doesn't move to `trash` or `spam`,\nor if more than 100 messages came in. Marking read marks only the messages that the client had\n",
+            "description": "The `arrived` of the thread as the client has it. Moving it needs this, and so does marking it seen. Otherwise it\ncounts for nothing. If more has come in since, a move is made as though that came just after it. So the thread may\nbe somewhere else than was asked for: look at its `place` in the answer. But it doesn't move to `trash` or `spam`,\nor if more than 100 messages came in. Marking seen marks only the messages that the client had\n",
             "examples": [
               1
             ],
@@ -5133,8 +5133,8 @@
             "minItems": 1,
             "type": "array"
           },
-          "read": {
-            "description": "Whether to mark it read or unread",
+          "seen": {
+            "description": "Whether to mark it seen or unseen",
             "examples": [
               true
             ],
@@ -5174,7 +5174,7 @@
                 {
                   "arrived": 1,
                   "id": "mfrggzdfmztwq2lknnwg23tpob",
-                  "read": true
+                  "seen": true
                 }
               ]
             ],
@@ -5354,8 +5354,8 @@
             "minimum": 0,
             "type": "integer"
           },
-          "unread": {
-            "description": "The unread ones of those",
+          "unseen": {
+            "description": "The unseen ones of those",
             "examples": [
               1
             ],
@@ -5366,7 +5366,7 @@
         },
         "required": [
           "total",
-          "unread"
+          "unseen"
         ],
         "type": "object"
       },
@@ -6928,7 +6928,7 @@
         }
       ],
       "post": {
-        "description": "For a type whose form has the `finish` `save`, such as a note. Nobody outside the account gets the message, and it is never\nunread. `fields` has what was filled in, and nothing for a field that is empty.\n\nThe account's rules for the event `message.saved` choose the thread, and the one in `wantedThread` is only what the\nmessage asks for. The answer has the thread that it is in. If the thread that it asks for is gone, it is saved in another.\n\nA repeat with the same `Idempotency-Key` saves no other message, and gives the one that was saved, with its thread as it is\nthen. If that is gone since, it gets a 404. After an error in the 500s, or no answer, the message may have been saved: send\nit again with the same key.\n\nA 400 names each thing that is wrong, and `why` says what: `/type` is `notThere`, or has `noForm`, or is `notYet` possible.\nA field, such as `/fields/text`, is `missing`, `tooLong`, `malformed`, or `notInForm`, as is a `format` that the form\ndoesn't take. A 409 that names `Idempotency-Key` means that the key was used for another request. A 409 with no `fields`\nmeans that other changes kept getting in the way, and nothing was saved: try again. An account that isn't the caller's gets\na 404.\n",
+        "description": "For a type whose form has the `finish` `save`, such as a note. Nobody outside the account gets the message, and it is never\nunseen. `fields` has what was filled in, and nothing for a field that is empty.\n\nThe account's rules for the event `message.saved` choose the thread, and the one in `wantedThread` is only what the\nmessage asks for. The answer has the thread that it is in. If the thread that it asks for is gone, it is saved in another.\n\nA repeat with the same `Idempotency-Key` saves no other message, and gives the one that was saved, with its thread as it is\nthen. If that is gone since, it gets a 404. After an error in the 500s, or no answer, the message may have been saved: send\nit again with the same key.\n\nA 400 names each thing that is wrong, and `why` says what: `/type` is `notThere`, or has `noForm`, or is `notYet` possible.\nA field, such as `/fields/text`, is `missing`, `tooLong`, `malformed`, or `notInForm`, as is a `format` that the form\ndoesn't take. A 409 that names `Idempotency-Key` means that the key was used for another request. A 409 with no `fields`\nmeans that other changes kept getting in the way, and nothing was saved: try again. An account that isn't the caller's gets\na 404.\n",
         "operationId": "createMessage",
         "parameters": [
           {
@@ -7067,7 +7067,7 @@
         }
       ],
       "post": {
-        "description": "The thread's other messages stay as they are. The thread is unread if any message that came in to it is, and the reply\ngives it as it is now. Either all of the change is made or none of it.\n\nA thread or a message that isn't there, a message that isn't in the thread, and an account that isn't the caller's get\na 404. A 400 names each message that can't be marked, such as `/messages/1`: one that is in the list already, or that\nthe account sent, as those are always read.\n\nFor 24 hours, a repeat with the same `Idempotency-Key` changes nothing, and gives the thread as it is then. After an\nerror in the 500s, or no answer, the change may have been made: send it again with the same key.\n\nA 409 that names `Idempotency-Key` means that the key was used for another request. A 409 with no `fields` means that\nother changes kept getting in the way, and nothing was changed: try again.\n",
+        "description": "The thread's other messages stay as they are. The thread is unseen if any message that came in to it is, and the reply\ngives it as it is now. Either all of the change is made or none of it.\n\nA thread or a message that isn't there, a message that isn't in the thread, and an account that isn't the caller's get\na 404. A 400 names each message that can't be marked, such as `/messages/1`: one that is in the list already, or that\nthe account sent, as those are always seen.\n\nFor 24 hours, a repeat with the same `Idempotency-Key` changes nothing, and gives the thread as it is then. After an\nerror in the 500s, or no answer, the change may have been made: send it again with the same key.\n\nA 409 that names `Idempotency-Key` means that the key was used for another request. A 409 with no `fields` means that\nother changes kept getting in the way, and nothing was changed: try again.\n",
         "operationId": "modifyMessages",
         "parameters": [
           {
@@ -7130,7 +7130,7 @@
             ]
           }
         ],
-        "summary": "Marks some messages of a thread read or unread",
+        "summary": "Marks some messages of a thread seen or unseen",
         "tags": [
           "client"
         ]
@@ -7376,7 +7376,7 @@
         }
       ],
       "post": {
-        "description": "Gives up to 50, the best first, and there is no next page: to find others, look for something else. Threads in trash or\nspam are left out, unless `places` names those.\n\nWith `filters`, a message has to fit all of them to be found. The text can be left out if they name a sender. Then the\nthreads with messages from that sender are listed, those with the newest such message first. Messages from before core\nkept a list for each address aren't there.\n\nPlaces, labels, unread and flagged are about the message's thread as it is now. One of the account's own labels that isn't\nthere or is deleted gets a 404, and a place that there isn't a 400.\n\nIf the text has a code, an address or something in double quotes, the words count for more. A phrase in quotes isn't\nalways found as a whole.\n\nBy meaning, there is always something that is nearest, however far off it is. So a search can have results when nothing\nfits, and `foundBy` says which of them don't have the words.\n\nA new message can be found a little after it is stored, mostly within seconds. An account with no messages has no\nresults, and one that isn't the caller's gets a 404. What was looked for isn't kept.\n\nEach person can search each account 200 times in a clock hour, in UTC. After that they get a 429 with the kind\n`rateLimited`, and `Retry-After` says when the next hour starts. A 400 or a 404 doesn't count.\n",
+        "description": "Gives up to 50, the best first, and there is no next page: to find others, look for something else. Threads in trash or\nspam are left out, unless `places` names those.\n\nWith `filters`, a message has to fit all of them to be found. The text can be left out if they name a sender. Then the\nthreads with messages from that sender are listed, those with the newest such message first. Messages from before core\nkept a list for each address aren't there.\n\nPlaces, labels, unseen and flagged are about the message's thread as it is now. One of the account's own labels that isn't\nthere or is deleted gets a 404, and a place that there isn't a 400.\n\nIf the text has a code, an address or something in double quotes, the words count for more. A phrase in quotes isn't\nalways found as a whole.\n\nBy meaning, there is always something that is nearest, however far off it is. So a search can have results when nothing\nfits, and `foundBy` says which of them don't have the words.\n\nA new message can be found a little after it is stored, mostly within seconds. An account with no messages has no\nresults, and one that isn't the caller's gets a 404. What was looked for isn't kept.\n\nEach person can search each account 200 times in a clock hour, in UTC. After that they get a 429 with the kind\n`rateLimited`, and `Retry-After` says when the next hour starts. A 400 or a 404 doesn't count.\n",
         "operationId": "search",
         "requestBody": {
           "content": {
@@ -7443,7 +7443,7 @@
         "operationId": "listThreads",
         "parameters": [
           {
-            "description": "Which list: the ID of a place, as startup gives them, or of one of the account's own labels, or `flagged`, `all`\nor `unread`. Threads in trash or spam are only in the lists of those two places\n",
+            "description": "Which list: the ID of a place, as startup gives them, or of one of the account's own labels, or `flagged`, `all`\nor `unseen`. Threads in trash or spam are only in the lists of those two places\n",
             "example": "inbox",
             "in": "query",
             "name": "list",
@@ -7495,7 +7495,7 @@
             ]
           }
         ],
-        "summary": "Lists the threads of a place or a label, of everything or of what is unread",
+        "summary": "Lists the threads of a place or a label, of everything or of what is unseen",
         "tags": [
           "client"
         ]
@@ -7508,11 +7508,11 @@
     },
     "/v1/accounts/{acct}/threads/{thread}": {
       "get": {
-        "description": "Gives up to 50 messages, the newest first, and with `before` the next ones. If they take too much room for one reply,\nthere are fewer, and `more` is true. Reading on until `more` is false gives each message once, but for those that\ncome in meanwhile. A thread that isn't there, and an account that isn't the caller's, get a 404.\n\nReading a thread doesn't mark it as read.\n",
+        "description": "Gives up to 50 messages, the newest first, and with `before` the next ones. If they take too much room for one reply,\nthere are fewer, and `more` is true. Reading on until `more` is false gives each message once, but for those that\ncome in meanwhile. A thread that isn't there, and an account that isn't the caller's, get a 404.\n\nReading a thread doesn't mark it as seen.\n",
         "operationId": "getThread",
         "parameters": [
           {
-            "description": "With `auto`, the latest message of the thread and the newest unread ones come with their bodies, up to 5 in all.\nWith `before` too, the latest isn't there, so only unread ones do. Without `content`, no message does\n",
+            "description": "With `auto`, the latest message of the thread and the newest unseen ones come with their bodies, up to 5 in all.\nWith `before` too, the latest isn't there, so only unseen ones do. Without `content`, no message does\n",
             "example": "auto",
             "in": "query",
             "name": "content",
@@ -7590,7 +7590,7 @@
         }
       ],
       "post": {
-        "description": "Each thread has at least one of `place`, to move it there, `read`, `putOn`, `takeOff`, `timer`, and `clearTimer` that is\ntrue. The reply gives each one as it is now, which may not be as asked.\n\nA thread is in one place at a time. To undo a move, move it back to where it was, which is `from` in its new place's\nlabel, with the `timer` that it had, and with `read` as false if it was unread. A thread that is in the place already stays\nthere.\n\nWhen a thread's place has changed, whoever changed it, the account's rules for the event `thread.moved` run on it once, as\npart of the same change. So the reply has what they did. An account's first rules mark a thread read that a person\nmoves to `archive`. If the change has `read`, no rule marks the thread.\n\nA thread in any place can have a timer, which is a time and some values. Moving a thread to another place clears its timer,\nwhoever moves it, unless the same change sets one. A new message clears it only if a rule then moves the thread. A rule can\nset one too, in place of the one that there is. But none that runs as the thread has moved replaces one that came with the\nmove. This call can't move a thread to `day` without a timer.\n\nWhen the time comes, or up to an hour or so later, the account's rules for the event `time.comes` run on the thread once,\nand its timer is gone. They can read its `values`, which mean nothing to core. An account's first rules move the thread to\nthe place whose ID is the value `next`, if it has one. If no rule moves it, it stays where it is, without a timer.\n\nA thread is unread if any message that came in to it is. Marking it read marks every message that the client had, as\n`arrived` says, and those that came later stay as they are. So the thread stays unread if one of them is. Marking it\nunread marks only the last message that came in, and changes nothing if none did. To mark others, use modifyMessages.\n\nA thread can have `flagged` and up to 9 of the account's own labels. The deleted ones count, until they are taken off.\nPutting on a label that is on already changes nothing, nor does taking off one that isn't. A thread keeps its\nlabels in trash and spam, but isn't in their lists there.\n\nIf a thread isn't there, can't move because a newer message has come in, or would have too many labels, its result has\na `problem`, and nothing of its change is made. The others still change. An account that isn't the caller's gets a\n404.\n\nA 400 names each label that can't be put on or taken off, such as `/threads/0/putOn/1`, and then nothing is changed.\nOnly if a label was deleted while the call ran can some of the threads have it.\n\nThe changes to one thread are saved together, but those to many threads in several steps. So after an error in the\n500s, no answer, or a 409 with no `fields`, some of them may be saved. Send the same request again with the same\n`Idempotency-Key`: that does the rest, changes no thread twice, and gives a result for every thread.\n\nFor 24 hours, a repeat of a request that was finished changes nothing, and gives the same result for each thread, with\nthe thread as it is then.\n\nA 409 that names `Idempotency-Key` means that the key was used for another request. A 409 with no `fields` means that\nother changes kept getting in the way, or that there was no time for all the threads.\n",
+        "description": "Each thread has at least one of `place`, to move it there, `seen`, `putOn`, `takeOff`, `timer`, and `clearTimer` that is\ntrue. The reply gives each one as it is now, which may not be as asked.\n\nA thread is in one place at a time. To undo a move, move it back to where it was, which is `from` in its new place's\nlabel, with the `timer` that it had, and with `seen` as false if it was unseen. A thread that is in the place already stays\nthere.\n\nWhen a thread's place has changed, whoever changed it, the account's rules for the event `thread.moved` run on it once, as\npart of the same change. So the reply has what they did. An account's first rules mark a thread seen that a person\nmoves to `archive`. If the change has `seen`, no rule marks the thread.\n\nA thread in any place can have a timer, which is a time and some values. Moving a thread to another place clears its timer,\nwhoever moves it, unless the same change sets one. A new message clears it only if a rule then moves the thread. A rule can\nset one too, in place of the one that there is. But none that runs as the thread has moved replaces one that came with the\nmove. This call can't move a thread to `day` without a timer.\n\nWhen the time comes, or up to an hour or so later, the account's rules for the event `time.comes` run on the thread once,\nand its timer is gone. They can read its `values`, which mean nothing to core. An account's first rules move the thread to\nthe place whose ID is the value `next`, if it has one. If no rule moves it, it stays where it is, without a timer.\n\nA thread is unseen if any message that came in to it is. Marking it seen marks every message that the client had, as\n`arrived` says, and those that came later stay as they are. So the thread stays unseen if one of them is. Marking it\nunseen marks only the last message that came in, and changes nothing if none did. To mark others, use modifyMessages.\n\nA thread can have `flagged` and up to 9 of the account's own labels. The deleted ones count, until they are taken off.\nPutting on a label that is on already changes nothing, nor does taking off one that isn't. A thread keeps its\nlabels in trash and spam, but isn't in their lists there.\n\nIf a thread isn't there, can't move because a newer message has come in, or would have too many labels, its result has\na `problem`, and nothing of its change is made. The others still change. An account that isn't the caller's gets a\n404.\n\nA 400 names each label that can't be put on or taken off, such as `/threads/0/putOn/1`, and then nothing is changed.\nOnly if a label was deleted while the call ran can some of the threads have it.\n\nThe changes to one thread are saved together, but those to many threads in several steps. So after an error in the\n500s, no answer, or a 409 with no `fields`, some of them may be saved. Send the same request again with the same\n`Idempotency-Key`: that does the rest, changes no thread twice, and gives a result for every thread.\n\nFor 24 hours, a repeat of a request that was finished changes nothing, and gives the same result for each thread, with\nthe thread as it is then.\n\nA 409 that names `Idempotency-Key` means that the key was used for another request. A 409 with no `fields` means that\nother changes kept getting in the way, or that there was no time for all the threads.\n",
         "operationId": "modifyThreads",
         "parameters": [
           {
@@ -7653,7 +7653,7 @@
             ]
           }
         ],
-        "summary": "Moves threads, marks them read or unread, puts labels on them, and puts them off until a time",
+        "summary": "Moves threads, marks them seen or unseen, puts labels on them, and puts them off until a time",
         "tags": [
           "client"
         ]

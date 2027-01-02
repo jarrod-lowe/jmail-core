@@ -298,8 +298,8 @@ func TestCommitStoresAMessage(t *testing.T) {
 		if text(item[rows.SK]) == "META" {
 			same(t, "the thread", item, rows.Item{
 				rows.PK: rows.Text("A#a1#T#" + got.ThreadID), rows.SK: rows.Text("META"), rows.Rev: rows.Text(rev), "contentRev": rows.Text(rev),
-				"subject": rows.Text("A title"), "preview": rows.Text("A preview"), "unread": boolean(true), "count": rows.Number(1), "arrived": rows.Number(1),
-				"unreadNumbers": listOf([]types.AttributeValue{rows.Number(1), rows.Number(1)}),
+				"subject": rows.Text("A title"), "preview": rows.Text("A preview"), "seen": boolean(false), "count": rows.Number(1), "arrived": rows.Number(1),
+				"unseenNumbers": listOf([]types.AttributeValue{rows.Number(1), rows.Number(1)}),
 				"onlyFrom":      mapValue(rows.Item{"kind": rows.Text("madeup"), "value": rows.Text("someone@madeup.example")}),
 				"first":         rows.Text("001798589700123#" + got.MessageID), "last": rows.Text("001798589700123#" + got.MessageID),
 				"newestIn": mapValue(rows.Item{"last": rows.Text("001798589700123#" + got.MessageID)}),
@@ -317,7 +317,7 @@ func TestCommitStoresAMessage(t *testing.T) {
 		}
 	}
 
-	w.checkLists(map[string]month{"inbox 2026-12": {1, 1}, "all 2026-12": {1, 1}, "unread 2026-12": {1, 1}})
+	w.checkLists(map[string]month{"inbox 2026-12": {1, 1}, "all 2026-12": {1, 1}, "unseen 2026-12": {1, 1}})
 	for _, item := range w.rows("L#") {
 		same(t, "the row in a list", item, rows.Item{
 			rows.PK: item[rows.PK], rows.SK: rows.Text("001798589700123#" + got.ThreadID), rows.Rev: rows.Text(rev),
@@ -384,8 +384,8 @@ func TestAMessageFromTheAccount(t *testing.T) {
 		if text(item[rows.SK]) != "META" {
 			continue
 		}
-		if item["unread"].(*types.AttributeValueMemberBOOL).Value {
-			t.Error("the thread is unread")
+		if !item["seen"].(*types.AttributeValueMemberBOOL).Value {
+			t.Error("the thread is unseen")
 		}
 		if people := list(item["people"]); len(people) != 1 || text(people[0].(*types.AttributeValueMemberM).Value["value"]) != "me@madeup.example" {
 			t.Error("the thread's people aren't those it was sent to")
@@ -465,7 +465,7 @@ func TestAnotherDelivery(t *testing.T) {
 			t.Error("the delivery counts as another message")
 		}
 	}
-	w.checkLists(map[string]month{"inbox 2026-12": {1, 1}, "all 2026-12": {1, 1}, "unread 2026-12": {1, 1}})
+	w.checkLists(map[string]month{"inbox 2026-12": {1, 1}, "all 2026-12": {1, 1}, "unseen 2026-12": {1, 1}})
 	w.checkVectors(map[string]int64{"2026-12-30": 1})
 	events := 0
 	logs := w.rows("LOG")

@@ -24,7 +24,7 @@ import (
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/repeats"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/rules"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/threads/threadstest"
-	"github.com/jarrod-lowe/jmail-core/internal/kernel/unread"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/unseen"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
 )
 
@@ -50,7 +50,7 @@ func TestEveryMoveCanBeReversed(t *testing.T) {
 		n := 0
 		move := func(place string) lists.Thread {
 			n++
-			return w.one("k"+strconv.Itoa(n), Change{Thread: id, Place: place, Read: new(false), Arrived: 1}) // or to archive would mark it read
+			return w.one("k"+strconv.Itoa(n), Change{Thread: id, Place: place, Seen: new(false), Arrived: 1}) // or to archive would mark it seen
 		}
 		for _, from := range places() {
 			for _, to := range places() {
@@ -71,7 +71,7 @@ func TestEveryMoveCanBeReversed(t *testing.T) {
 					t.Errorf("%s to %s: the labels are %+v", from, to, after.Labels)
 				}
 				back := move(after.Labels[0].From)
-				if back.Place != from || back.Unread != before.Unread || back.LastAt != before.LastAt || back.Count != before.Count {
+				if back.Place != from || back.Seen != before.Seen || back.LastAt != before.LastAt || back.Count != before.Count {
 					t.Errorf("%s to %s and back: the thread is %+v, and was %+v", from, to, back, before)
 				}
 			}
@@ -143,12 +143,12 @@ func (w *world) arrives(conversation string, at time.Time, automatic bool) intak
 		})
 }
 
-// Half of the done-when of step 5.4: the thread ends where it would be if what the person hadn't seen had come after the
+// Half of the done-when of step 5.4: the thread ends where it would be if what the person missed had come after the
 // move.
 func TestAMoveRunsTheRulesForWhatWasNotSeen(t *testing.T) {
 	for name, c := range map[string]struct {
 		place         string
-		unseen        []bool // whether each is automatic
+		missed        []bool // whether each is automatic
 		to, by, moved string
 	}{
 		"archive":               {"archive", []bool{false}, "inbox", "back-again", "archive"},
@@ -163,13 +163,13 @@ func TestAMoveRunsTheRulesForWhatWasNotSeen(t *testing.T) {
 			everywhere(t, dynamotest.Faults{Conflict: 0.05}, func(t *testing.T, w *world) {
 				id := w.arrives("c", start, false).ThreadID
 				change := Change{Thread: id, Place: c.place, Arrived: 1}
-				for i, automatic := range c.unseen {
+				for i, automatic := range c.missed {
 					w.arrives("c", start.Add(time.Duration(i+1)*time.Minute), automatic)
 				}
 				for _, what := range []string{"first", "repeat"} {
 					got := w.one("k1", change)
-					if got.Place != c.to || len(got.Labels) != 1 || got.Labels[0].By != c.by || got.Labels[0].From != c.moved || !got.Unread {
-						t.Errorf("%s: the thread is in %s, unread %t, with %+v", what, got.Place, got.Unread, got.Labels)
+					if got.Place != c.to || len(got.Labels) != 1 || got.Labels[0].By != c.by || got.Labels[0].From != c.moved || got.Seen {
+						t.Errorf("%s: the thread is in %s, unseen %t, with %+v", what, got.Place, !got.Seen, got.Labels)
 					}
 				}
 				if n := len(w.changesOf()); n != 1 {
@@ -188,17 +188,17 @@ func TestAMessageWithATimeThatWasSeen(t *testing.T) {
 			everywhere(t, dynamotest.Faults{}, func(t *testing.T, w *world) {
 				first := w.arrives("c", start, false)
 				id := first.ThreadID
-				shown := w.one("k0", Change{Thread: id, Read: new(false)})
+				shown := w.one("k0", Change{Thread: id, Seen: new(false)})
 				if shown.Arrived != 1 {
 					t.Fatalf("the thread's number is %d", shown.Arrived)
 				}
-				w.one("k1", Change{Thread: id, Read: new(true), Arrived: shown.Arrived})
+				w.one("k1", Change{Thread: id, Seen: new(true), Arrived: shown.Arrived})
 				w.check(0, id)
-				unseen := w.arrives("c", at, false)
+				missed := w.arrives("c", at, false)
 				w.check(1, id)
 
-				// Marking read again what was seen leaves the other unread.
-				if got := w.one("k2", Change{Thread: id, Read: new(true), Arrived: shown.Arrived}); !got.Unread || got.Arrived != 2 || w.isRead(unseen.MessageID) {
+				// Marking what the person knew of as seen again leaves the other unseen.
+				if got := w.one("k2", Change{Thread: id, Seen: new(true), Arrived: shown.Arrived}); got.Seen || got.Arrived != 2 || w.isSeen(missed.MessageID) {
 					t.Errorf("the thread is %+v", got)
 				}
 				if got := w.do("k3", Change{Thread: id, Place: "trash", Arrived: shown.Arrived})[0]; !got.Conflict {
@@ -207,8 +207,8 @@ func TestAMessageWithATimeThatWasSeen(t *testing.T) {
 				if got := w.one("k4", Change{Thread: id, Place: "archive", Arrived: shown.Arrived}); got.Place != "inbox" {
 					t.Errorf("it is in %s", got.Place)
 				}
-				if got := w.one("k5", Change{Thread: id, Read: new(true), Arrived: 2}); got.Unread || !w.isRead(unseen.MessageID) {
-					t.Error("it isn't read, though it was seen")
+				if got := w.one("k5", Change{Thread: id, Seen: new(true), Arrived: 2}); !got.Seen || !w.isSeen(missed.MessageID) {
+					t.Error("it isn't seen, though the person knew of it")
 				}
 				w.check(0, id)
 			})
@@ -216,50 +216,50 @@ func TestAMessageWithATimeThatWasSeen(t *testing.T) {
 	}
 }
 
-// Marking read marks all that were seen, whatever their times.
+// Marking seen marks all that the person knew of, whatever their times.
 func TestAllThatWasSeen(t *testing.T) {
 	everywhere(t, dynamotest.Faults{}, func(t *testing.T, w *world) {
 		first := w.arrives("c", start.Add(time.Hour), false)
 		late := w.arrives("c", start, false)
-		unseen := w.arrives("c", start.Add(-time.Hour), false)
-		w.one("k1", Change{Thread: late.ThreadID, Read: new(true), Arrived: 2})
-		if !w.isRead(first.MessageID) || !w.isRead(late.MessageID) || w.isRead(unseen.MessageID) || len(w.changesOf()) != 1 {
-			t.Error("it isn't those that were seen that are read, and only those")
+		missed := w.arrives("c", start.Add(-time.Hour), false)
+		w.one("k1", Change{Thread: late.ThreadID, Seen: new(true), Arrived: 2})
+		if !w.isSeen(first.MessageID) || !w.isSeen(late.MessageID) || w.isSeen(missed.MessageID) || len(w.changesOf()) != 1 {
+			t.Error("it isn't those that the person knew of that are seen, and only those")
 		}
 		w.check(1, late.ThreadID)
 	})
 }
 
-// Threads from before messages had numbers go on, with what they had before counted as seen.
+// Threads from before messages had numbers go on, with what they had before counted as known.
 func TestAThreadFromBeforeNumbers(t *testing.T) {
 	everywhere(t, dynamotest.Faults{}, func(t *testing.T, w *world) {
-		messages := w.old("c", 2, true)
+		messages := w.old("c", 2, false)
 		first, second, id := messages[0], messages[1], messages[0].ThreadID
 
-		shown := w.one("k1", Change{Thread: id, Read: new(false)}) // as it is already
+		shown := w.one("k1", Change{Thread: id, Seen: new(false)}) // as it is already
 		if shown.Arrived != 2 {
 			t.Fatalf("its number is %d, not how many messages it has", shown.Arrived)
 		}
 		third := w.arrives("c", start.Add(2*time.Minute), false)
-		if got := w.one("k2", Change{Thread: id, Read: new(true), Arrived: shown.Arrived}); !got.Unread || got.Arrived != 3 {
+		if got := w.one("k2", Change{Thread: id, Seen: new(true), Arrived: shown.Arrived}); got.Seen || got.Arrived != 3 {
 			t.Errorf("the thread is %+v", got)
 		}
-		if !w.isRead(first.MessageID) || !w.isRead(second.MessageID) || w.isRead(third.MessageID) {
-			t.Error("it isn't those that were seen that are read, and only those")
+		if !w.isSeen(first.MessageID) || !w.isSeen(second.MessageID) || w.isSeen(third.MessageID) {
+			t.Error("it isn't those that the person knew of that are seen, and only those")
 		}
 		if got := w.one("k3", Change{Thread: id, Place: "archive", Arrived: shown.Arrived}); got.Place != "inbox" {
 			t.Errorf("it is in %s", got.Place)
 		}
 		if got := w.one("k4", Change{Thread: id, Place: "archive", Arrived: 3}); got.Place != "archive" {
-			t.Errorf("it is in %s, though everything was seen", got.Place)
+			t.Errorf("it is in %s, though the person knew of everything", got.Place)
 		}
-		w.check(0, id) // "Archived is read" is on
+		w.check(0, id) // "Archived is seen" is on
 	})
 }
 
 // old stores this many messages that came in to a conversation, a minute after each other, as core had them before step 5.4:
-// with no numbers. Its thread is unread, or read.
-func (w *world) old(conversation string, count int, isUnread bool) (messages []intake.Committed) {
+// with no numbers. Its thread is unseen, or seen.
+func (w *world) old(conversation string, count int, isSeen bool) (messages []intake.Committed) {
 	w.Helper()
 	for i := range count {
 		at := start.Add(time.Duration(i) * time.Minute)
@@ -268,12 +268,12 @@ func (w *world) old(conversation string, count int, isUnread bool) (messages []i
 		w.put(rowWithRev(rows.MessageInThread(w.account, m.ThreadID, m.MessageID, at)))
 		messages = append(messages, m)
 	}
-	if !isUnread {
-		w.one("old "+conversation, Change{Thread: messages[0].ThreadID, Read: new(true), Arrived: int64(count)})
+	if isSeen {
+		w.one("old "+conversation, Change{Thread: messages[0].ThreadID, Seen: new(true), Arrived: int64(count)})
 	}
 	row := w.row(rows.ThreadKey(w.account, messages[0].ThreadID))
-	unread.Numbers(nil).Save(row)
-	row["unread"] = &types.AttributeValueMemberBOOL{Value: isUnread}
+	unseen.Numbers(nil).Save(row)
+	row["seen"] = &types.AttributeValueMemberBOOL{Value: isSeen}
 	delete(row, arrived)
 	w.put(row)
 	return messages
@@ -284,7 +284,7 @@ func rowWithRev(row rows.Item) rows.Item {
 	return row
 }
 
-// Out of spam with mail that wasn't seen, the thread is found again, as after any other move out of it.
+// Out of spam with mail that the person missed, the thread is found again, as after any other move out of it.
 func TestOutOfSpamWithWhatWasNotSeen(t *testing.T) {
 	everywhere(t, dynamotest.Faults{}, func(t *testing.T, w *world) {
 		id := w.arrives("c", start, false).ThreadID
@@ -307,7 +307,7 @@ func TestTooMuchThatWasNotSeen(t *testing.T) {
 	w := newWorld(t, "a1", dynamotest.NewTable(t, dynamotest.Faults{}))
 	id := w.told(start, true, "a", "z").ThreadID
 	message := w.row(rows.MessageKey("a1", w.membersOf(id)[0]))
-	for n := range maxUnseen {
+	for n := range maxMissed {
 		name := "m" + strconv.Itoa(n)
 		maps.Copy(message, rows.MessageKey("a1", name))
 		message[arrived] = rows.Number(int64(n + 2))
@@ -317,7 +317,7 @@ func TestTooMuchThatWasNotSeen(t *testing.T) {
 		w.put(member)
 	}
 	thread := w.row(rows.ThreadKey("a1", id))
-	thread[arrived] = rows.Number(maxUnseen + 1)
+	thread[arrived] = rows.Number(maxMissed + 1)
 	w.put(thread)
 	if got := w.do("k1", Change{Thread: id, Place: "now", Arrived: 0})[0]; !got.Conflict || got.Thread.Place != "spam" {
 		t.Error("the thread moved")
@@ -342,8 +342,8 @@ func TestARepeatOfAMove(t *testing.T) {
 			t.Errorf("the thread is in %s", got.Place)
 		}
 		for name, c := range map[string]Change{
-			"another place": {Thread: id, Place: "desk", Arrived: 1}, "another seen": {Thread: id, Place: "now", Arrived: 2},
-			"to read it": {Thread: id, Read: new(true), Arrived: 1},
+			"another place": {Thread: id, Place: "desk", Arrived: 1}, "another arrived": {Thread: id, Place: "now", Arrived: 2},
+			"to mark it": {Thread: id, Seen: new(true), Arrived: 1},
 		} {
 			if _, err := w.modifier().Do(t.Context(), "k2", []Change{c}); !errors.Is(err, repeats.ErrKeyUsed) {
 				t.Errorf("%s: the error is %v", name, err)
@@ -355,10 +355,10 @@ func TestARepeatOfAMove(t *testing.T) {
 
 // A key is known for a day, so the hash of a request must stay the same from one version of core to the next.
 func TestTheHashOfAChange(t *testing.T) {
-	hash, err := hashOf([]Change{{Thread: "t1", Read: new(true), Arrived: 5}, {Thread: "t2", Arrived: 5}, {Thread: "t3", Place: "now", Arrived: 6}})
-	// It is the SHA-256 of this, where the number of t2 counts for nothing, as it is marked unread.
-	want := sha256.Sum256([]byte(`{"Call":"threads:modify","Threads":[{"Thread":"t1","Read":true,"Arrived":5},` +
-		`{"Thread":"t2","Read":false,"Arrived":0},{"Thread":"t3","Place":"now","Read":false,"Arrived":6}]}`))
+	hash, err := hashOf([]Change{{Thread: "t1", Seen: new(true), Arrived: 5}, {Thread: "t2", Arrived: 5}, {Thread: "t3", Place: "now", Arrived: 6}})
+	// It is the SHA-256 of this, where the number of t2 counts for nothing, as it is marked unseen.
+	want := sha256.Sum256([]byte(`{"Call":"threads:modify","Threads":[{"Thread":"t1","Seen":true,"Arrived":5},` +
+		`{"Thread":"t2","Seen":false,"Arrived":0},{"Thread":"t3","Place":"now","Seen":false,"Arrived":6}]}`))
 	if err != nil || !bytes.Equal(hash, want[:]) {
 		t.Errorf("the hash is %x: %v", hash, err)
 	}
@@ -540,7 +540,7 @@ func (w *world) membersOf(thread string) (ids []string) {
 	return ids
 }
 
-// These are the most rows that moving can change: no two threads share a month, and all are unread. DynamoDB takes 100.
+// These are the most rows that moving can change: no two threads share a month, and all are unseen. DynamoDB takes 100.
 func TestTheMostMovesFitInATransaction(t *testing.T) {
 	for _, tc := range [][2]string{{"inbox", "archive"}, {"inbox", "trash"}, {"spam", "inbox"}, {"trash", "spam"}} {
 		table := dynamotest.NewTable(t, dynamotest.Faults{})
@@ -552,7 +552,7 @@ func TestTheMostMovesFitInATransaction(t *testing.T) {
 			id := w.said("c"+strconv.Itoa(n), in, at).ThreadID
 			ids = append(ids, id)
 			there = append(there, Change{Thread: id, Place: tc[0], Arrived: 1})
-			moves = append(moves, Change{Thread: id, Place: tc[1], Read: new(false), Arrived: 1})
+			moves = append(moves, Change{Thread: id, Place: tc[1], Seen: new(false), Arrived: 1})
 		}
 		w.do("k1", there...)
 		had := len(table.Requests())
@@ -594,7 +594,7 @@ func TestRandomMovesAtOnce(t *testing.T) {
 						// Some know of every message so far, and some only of the first few.
 						change := Change{Thread: known[c], Arrived: 1 + random.Int64N(messages+1)}
 						if random.IntN(4) == 0 {
-							change.Read = new(random.IntN(2) == 0)
+							change.Seen = new(random.IntN(2) == 0)
 						} else {
 							change.Place = places()[random.IntN(len(places()))]
 						}
@@ -628,12 +628,12 @@ func TestRandomMovesAtOnce(t *testing.T) {
 		group.Wait()
 
 		var all []string
-		unread, count := 0, 0
+		unseen, count := 0, 0
 		ids.Range(func(id, _ any) bool {
 			all = append(all, id.(string))
 			thread := w.row(rows.ThreadKey(w.account, id.(string)))
-			if is(thread["unread"]) {
-				unread++
+			if !is(thread["seen"]) {
+				unseen++
 			}
 			shown, err := lists.Show(w.account, thread)
 			if err != nil {
@@ -645,7 +645,7 @@ func TestRandomMovesAtOnce(t *testing.T) {
 		if count != conversations*(messages+1) {
 			t.Errorf("the threads have %d messages", count)
 		}
-		w.check(unread, all...)
+		w.check(unseen, all...)
 	})
 }
 

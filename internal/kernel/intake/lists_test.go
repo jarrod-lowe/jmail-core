@@ -20,7 +20,7 @@ import (
 )
 
 // month is what one month of a list adds up to.
-type month struct{ total, unread int64 }
+type month struct{ total, unseen int64 }
 
 // checkLists counts the rows of each list again, and fails unless they are what the rows of the months and the threads
 // say, and what the test wants. The names in want are such as "inbox 2026-12".
@@ -46,8 +46,8 @@ func (w *world) checkLists(want map[string]month) {
 		name := strings.TrimPrefix(text(item[rows.PK]), "A#a1#L#") + " " + time.UnixMilli(ms.Int64()).UTC().Format("2006-01")
 		m := counted[name]
 		m.total++
-		if thread["unread"].(*types.AttributeValueMemberBOOL).Value {
-			m.unread++
+		if !thread["seen"].(*types.AttributeValueMemberBOOL).Value {
+			m.unseen++
 		}
 		counted[name] = m
 		sums[name] += uint64(lists.Fingerprint(id, text(thread[rows.Rev])))
@@ -55,7 +55,7 @@ func (w *world) checkLists(want map[string]month) {
 	stored := map[string]month{}
 	for _, item := range w.rows("MONTH#") {
 		name := strings.TrimPrefix(text(item[rows.PK]), "A#a1#MONTH#") + " " + text(item[rows.SK])
-		if m := (month{w.number(item["total"]).Int64(), w.number(item["unread"]).Int64()}); m != (month{}) {
+		if m := (month{w.number(item["total"]).Int64(), w.number(item["unseen"]).Int64()}); m != (month{}) {
 			stored[name] = m // a month that every thread has left stays, with nothing in it
 		}
 		wrapped := new(big.Int).And(w.number(item["fingerprint"]), new(big.Int).SetUint64(1<<64-1))
@@ -155,16 +155,16 @@ func TestTheTotalsAreRight(t *testing.T) {
 		if year {
 			in, m.envelope.SortAt = "2027-01", newYear
 		}
-		unread := int64(1)
+		unseen := int64(1)
 		if n%3 == 0 {
-			m.envelope.Direction, unread = contract.DirectionOut, 0
+			m.envelope.Direction, unseen = contract.DirectionOut, 0
 		}
-		for _, list := range []string{"inbox", "all", "unread"} {
-			if list == "unread" && unread == 0 {
+		for _, list := range []string{"inbox", "all", "unseen"} {
+			if list == "unseen" && unseen == 0 {
 				continue
 			}
 			was := want[list+" "+in]
-			want[list+" "+in] = month{was.total + 1, was.unread + unread}
+			want[list+" "+in] = month{was.total + 1, was.unseen + unseen}
 		}
 		w.upload(m)
 		for delivery := range 2 {

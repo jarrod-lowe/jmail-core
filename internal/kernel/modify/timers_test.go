@@ -69,13 +69,13 @@ func TestAMoveClearsTheTimer(t *testing.T) {
 			return got
 		}
 		change("put off", Change{Place: "day", Timer: until(friday)}, "day", friday)
-		gone := change("archived", Change{Place: "archive", Read: new(false)}, "archive", "")
+		gone := change("archived", Change{Place: "archive", Seen: new(false)}, "archive", "")
 		change("undone", Change{Place: gone.Labels[0].From, Timer: until(friday)}, "day", friday)
 		change("put off again", Change{Place: "day", Timer: until(saturday)}, "day", saturday)
 		change("the same place", Change{Place: "day"}, "day", saturday)
 		change("moved with one", Change{Place: "desk", Timer: until(saturday)}, "desk", saturday)
 		change("flagged", Change{PutOn: []string{"flagged"}}, "desk", saturday)
-		change("read, and unread", Change{Read: new(false)}, "desk", saturday)
+		change("marked unseen", Change{Seen: new(false)}, "desk", saturday)
 		same := change("another day", Change{Timer: until(friday)}, "desk", friday)
 		if again := change("the same day", Change{Timer: until(friday)}, "desk", friday); again.Rev != same.Rev {
 			t.Error("the same timer changed the thread")
@@ -111,7 +111,7 @@ func TestAMessageAndATimer(t *testing.T) {
 				conversation := fmt.Sprint(name, known)
 				id := w.arrives(conversation, start, false).ThreadID
 				put := Change{Thread: id, Place: c.place, Timer: until(friday), Arrived: 1}
-				if known { // the message comes after the change. Otherwise before, and the person hadn't seen it
+				if known { // the message comes after the change. Otherwise before, and the person missed it
 					w.one(conversation, put)
 				}
 				w.arrives(conversation, start.Add(time.Minute), c.automatic)
@@ -162,7 +162,7 @@ func TestARepeatOfATimer(t *testing.T) {
 	})
 }
 
-// These are the most rows that putting threads off can change: no two share a month, all are unread, and each had another time.
+// These are the most rows that putting threads off can change: no two share a month, all are unseen, and each had another time.
 func TestTheMostThreadsPutOff(t *testing.T) {
 	table := dynamotest.NewTable(t, dynamotest.Faults{})
 	w := newWorld(t, "a1", table)
@@ -177,7 +177,7 @@ func TestTheMostThreadsPutOff(t *testing.T) {
 	w.check(30, ids...)
 }
 
-// A rule's timer for a message that the person hadn't seen takes the place of theirs, as it would if the message came after it.
+// A rule's timer for a message that the person missed takes the place of theirs, as it would if the message came after it.
 // But no rule for a move does, as the rules for that run on what the person did.
 func TestTheTimersOfRulesAndOfAPerson(t *testing.T) {
 	everywhere(t, dynamotest.Faults{}, func(t *testing.T, w *world) {
@@ -210,13 +210,13 @@ func TestTheTimersOfRulesAndOfAPerson(t *testing.T) {
 			t.Fatal(err)
 		}
 		came := start.Add(time.Hour)
-		unseen := w.arrives("d", came, true).ThreadID
-		got := w.one("k4", Change{Thread: unseen, Place: "desk", Timer: until(friday)})
+		missed := w.arrives("d", came, true).ThreadID
+		got := w.one("k4", Change{Thread: missed, Place: "desk", Timer: until(friday)})
 		want := &lists.Timer{At: came.AddDate(0, 0, 7), By: "arrives", Values: map[string]any{"what": "arrived"}}
 		if got.Place != "desk" || !got.Timer.Is(want) {
-			t.Errorf("for a message that they hadn't seen, it is in %s with the timer %+v, and not %+v", got.Place, got.Timer, want)
+			t.Errorf("for a message that they missed, it is in %s with the timer %+v, and not %+v", got.Place, got.Timer, want)
 		}
-		w.check(2, known, unseen)
+		w.check(2, known, missed)
 	})
 }
 
@@ -230,7 +230,7 @@ func TestTimersAtOnce(t *testing.T) {
 			w.one(c, Change{Thread: id, Place: "day", Timer: until(friday), Arrived: 1})
 			var group sync.WaitGroup
 			for i, change := range []Change{
-				{Timer: until(saturday)}, {Place: "archive", Read: new(false)}, {ClearTimer: true}, {Place: "desk", Timer: until(friday)},
+				{Timer: until(saturday)}, {Place: "archive", Seen: new(false)}, {ClearTimer: true}, {Place: "desk", Timer: until(friday)},
 			} {
 				group.Go(func() {
 					change.Thread, change.Arrived = id, 2

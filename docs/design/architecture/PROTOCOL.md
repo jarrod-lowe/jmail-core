@@ -17,9 +17,9 @@ All under `/v1/accounts/{acct}` except the first five.
 | `POST /v1/invites:accept` | First login only: takes the invite code |
 | `PATCH`, `DELETE /v1/app-settings` | Changes some of [this app's settings](#settings-for-each-app), or clears them all |
 | `GET /threads?list=&before=&at=&fields=` | A page of any [label](ORGANISING.md#labels), places included, newest first. `at` is a date or a position |
-| `GET /threads/{id}?before=&fields=&content=` | The thread and its messages, newest first, 50 at a time. `content=auto` includes the bodies of the latest message and the newest unread ones, up to 5 in all. On an older page that is only unread ones |
+| `GET /threads/{id}?before=&fields=&content=` | The thread and its messages, newest first, 50 at a time. `content=auto` includes the bodies of the latest message and the newest unseen ones, up to 5 in all. On an older page that is only unseen ones |
 | `GET /messages/{id}/content/{version}` | One body. A version never changes, so a client fetches it once. Only the one that the message has now is there |
-| `POST /threads:modify` | Labels to put on and take off, [`timer`](RULES.md#timers), with `at` and `values`, or `clearTimer`, read, "still wanted", ["later"](CLIENT-NEEDS.md#left-for-later) on up to 100 threads. **Putting on a place is a move,** and says [what the client had seen](ORGANISING.md#moving-a-thread-that-has-just-changed), in `arrived`. **[It cancels the thread's timer](RULES.md#moving-a-thread-cancels-its-timer), unless the same call sets one.** So an undo sends back both the place and the timer. Moving to `day` needs one in the same call. A result for each |
+| `POST /threads:modify` | Labels to put on and take off, [`timer`](RULES.md#timers), with `at` and `values`, or `clearTimer`, `seen`, "still wanted", ["later"](CLIENT-NEEDS.md#left-for-later) on up to 100 threads. **Putting on a place is a move,** and says [what the client knew of](ORGANISING.md#moving-a-thread-that-has-just-changed), in `arrived`. **[It cancels the thread's timer](RULES.md#moving-a-thread-cancels-its-timer), unless the same call sets one.** So an undo sends back both the place and the timer. Moving to `day` needs one in the same call. A result for each |
 | `POST /messages:modify` | [Read state](DATA-MODEL.md#read-state) of single messages of one thread, up to 100. **So far** (5.6) that is all it does. Later also [`done`](ORGANISING.md#messages-to-be-done) on one of a type with `untilDone`. Core records who and when, and a message comes back with `done` as `by`, which is `you` or a rule's ID, and `at` |
 | `POST /threads:delete` | [Delete for good](DATA-MODEL.md#deleting-for-good) |
 | `POST /search` | See [below](#search) |
@@ -27,7 +27,7 @@ All under `/v1/accounts/{acct}` except the first five.
 | `POST /threads:get` | Up to 100 threads by ID, with the fields asked for. Used after a nudge or a sync |
 | `POST /files:link` | Download links for up to 50 files, or [small copies](CLIENT-NEEDS.md#small-pictures) of pictures |
 | `POST /uploads` | A checked upload link |
-| `GET`, `POST /labels`, `PATCH`, `DELETE /labels/{id}` | [Your own labels](ORGANISING.md#labels). `GET` also gives how many threads each is on, and how many of those are unread |
+| `GET`, `POST /labels`, `PATCH`, `DELETE /labels/{id}` | [Your own labels](ORGANISING.md#labels). `GET` also gives how many threads each is on, and how many of those are unseen |
 | `POST /labels:restore` | [Undoes deleting a label](CLIENT-NEEDS.md#undoing-a-deleted-label). Its `id` is in the body, as AWS can't have `{id}:restore` in a path |
 | `GET`, `POST`, `PATCH`, `DELETE /rules` | [Rules](RULES.md#the-stored-form), with their steps and descriptions, in one list for [each trigger](RULES.md#order-and-stop). Each gives [`enabled`](RULES.md#turning-a-rule-off), a `problem` if something it needs has gone, and how many threads it put in `trash` or `spam` that are still there. With them, but not in a list, come [those that run after everything](RULES.md#after-everything). `POST /rules/{id}:apply` runs [the actions you name](RULES.md#making-one) over mail already here. **So far** (6.14), `GET`, `POST`, `PATCH /rules/{id}` and `DELETE /rules/{id}` [are built](RULES.md#adding-changing-and-deleting-a-rule), without the number of threads, and `:apply` isn't |
 | `GET /v1/default-rules` | [The starting rules](RULES.md#when-starting-rules-change) as they are now, with a version for all of them and a `rev` for each. The same for everyone, also with no account. Startup gives the version, as `"defaultRules": { "version": "…" }`. It supersedes `rules:starting`, which was never built |
@@ -72,16 +72,16 @@ All under `/v1/accounts/{acct}` except the first five.
   nothing after it come twice or be missed. A thread that gets a message goes to the front, where the first page has it. A
   page can have fewer than 50, or none, and `more` still be true. A `before` that core couldn't have made is a 400, and one
   from another list only says where to start.
-- **So far**, `GET /threads` takes `list`, which has to be a place, `flagged`, `all`, `unread` or the ID of a label of
+- **So far**, `GET /threads` takes `list`, which has to be a place, `flagged`, `all`, `unseen` or the ID of a label of
   your own (5.5), and `before`. A label of your own that isn't there or is deleted is a 404, and any other list a 400.
   `at` comes when a client needs to go to a date, and `fields` when one needs that (the owner, 2026-12-30).
   `GET /threads/{id}` takes `content` and `before`. Startup gives who the caller is, by ID and name (2.4), and each
   account's name, language, [how many threads](CLIENT-NEEDS.md#totals-for-each-place) each place has and how many of
-  them are unread (10.4), and the first page of its inbox. It also gives [the types](#message-types) and which
+  them are unseen (10.4), and the first page of its inbox. It also gives [the types](#message-types) and which
   [words](#languages) there are (3.9), and [the places](ORGANISING.md#places) (5.2). Of each account's own labels it
   gives the `id` and `name` (5.5), in the order of their names, and no counts, as those take a query for each label.
 - **So far** (5.5), `threads:modify` takes up to 100 threads, each once, with at least one of `place`, to move it,
-  `read`, `putOn` and `takeOff`. A place has a field of its own, as a thread that core gives has, so nobody can ask
+  `seen`, `putOn` and `takeOff`. A place has a field of its own, as a thread that core gives has, so nobody can ask
   for two or for none (the owner, 2026-12-31). `putOn` and `takeOff` are lists of labels, by ID: your own, or
   `flagged`. One twice, one in both, one that isn't there, one of core's that nobody can put on, and a deleted one in
   `putOn` are each a 400 that names it, and nothing changes. **The change to one thread is saved whole or not at
@@ -91,14 +91,14 @@ All under `/v1/accounts/{acct}` except the first five.
   more than 9 of your own labels has `tooManyLabels`. Neither is changed in any way. For each of the others the reply
   has all that a list shows, as it may have changed in other ways since the client looked. If other changes keep
   getting in the way, or there is no time for all the threads, it is a 409 with no `fields`.
-- **So far** (5.6), `messages:modify` takes `thread`, `messages`, a list of 1 to 100 of its messages, each once, and `read`. The
+- **So far** (5.6), `messages:modify` takes `thread`, `messages`, a list of 1 to 100 of its messages, each once, and `seen`. The
   reply has the `thread` as it is now, in the same form as a list does. It is all or none, as it is one transaction. A
   thread or a message that isn't there, or a message that isn't in that thread, is a 404. One of your own, or one twice, is a 400
   that names it. `threads:modify` marks a whole thread, and [says which messages that is](DATA-MODEL.md#read-state).
 - **A thread can have the ID of a label that a client doesn't know,** such as one that is deleted, or a new one of
   core's. The client leaves it out.
 - **Live updates name the threads of each piece as it is saved,** so other devices can hear of a call of many threads more than once.
-- **Reading a thread doesn't mark it as read.** Only a client knows whether somebody has looked at it.
+- **Getting a thread doesn't mark it as seen.** Only a client knows whether somebody has looked at it.
 - **A thread that isn't there, and one in an account that isn't yours, get the same `notFound`.** So do messages, and any
   version of a body but the one that the message has now.
 - **A thread's messages say what they have, and a body what was written.** `participants`, `deliveredTo` and `files` are the
@@ -408,7 +408,7 @@ first, with no second page. [What was agreed](../SEARCH-DESIGN.md#in-production)
   a phrase in quotes, with no `text`, or with fewer than two messages.
 - Threads in trash and spam are left out, unless `places` names those.
 - `filters` (6.8) has `from`, up to 10 addresses, and `since` and `before`, for a message's `sortAt`. For its thread as it is now, it has
-  `places`, of which it is in one, `labels`, the account's own, all of which it has, and `unread` and `flagged`, which can only be true. A
+  `places`, of which it is in one, `labels`, the account's own, all of which it has, and `unseen` and `flagged`, which can only be true. A
   message has to fit all that are given. [How they work](../SEARCH-DESIGN.md#filters).
 - With `from`, the `text` can be left out. Then the senders' threads are listed, newest first, with an empty `foundBy`.
 - `completeBackTo` is there if the search didn't look at everything that fits the filters: from then on, it did. To go on from there,
@@ -419,7 +419,7 @@ first, with no second page. [What was agreed](../SEARCH-DESIGN.md#in-production)
 The rest is for later: `POST /search` with text, filters, `as` (threads or messages), `sort` (relevance or date) and
 `fields`.
 
-- **No text:** listed from DynamoDB: a label (places, unread and flagged are labels too), a sender or person, dates or type.
+- **No text:** listed from DynamoDB: a label (places, unseen and flagged are labels too), a sender or person, dates or type.
 - **With text:** as [SEARCH-DESIGN.md](../SEARCH-DESIGN.md), in ordinary Go, at most 16 queries at
   once. Your own labels are [part of the search](ORGANISING.md#labels-are-in-the-search-index). Afterwards
   core checks every label, trash and spam, read state and deletion against DynamoDB, groups by thread,

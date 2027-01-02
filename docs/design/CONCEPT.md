@@ -117,9 +117,9 @@ Later features, not designed for yet but not to be ruled out:
   later. So do moving a message to another thread, merging threads, and
   splitting one, so the model shouldn't rule those out.
 - **Read state is split between message and thread.** Each message has its own
-  read state, and a thread is unread if any message that came in to it is
-  (2026-12-31). So reading one message doesn't make the thread read if another
-  is unread, and a new message arriving makes the thread unread again. This
+  read state, and a thread is unseen if any message that came in to it is
+  (2026-12-31). So marking one message seen doesn't make the thread seen if another
+  is unseen, and a new message arriving makes the thread unseen again. This
   replaces "reading the latest message does".
   [How that's modelled](architecture/DATA-MODEL.md#read-state).
 - **Places and labels** (2026-12-27). A thread is in exactly one place, which says
@@ -131,7 +131,7 @@ Later features, not designed for yet but not to be ruled out:
 - **Rules** (2026-12-27) are lists of steps, run when something happens: check this,
   then do that. Every account starts with some, which do such things as bringing a
   thread back, checking for spam and asking for an AI summary. You can edit, move,
-  turn off or delete any of them (2026-12-29). Rules can label, archive and move, mark read, choose
+  turn off or delete any of them (2026-12-29). Rules can label, archive and move, mark as seen, choose
   what notifies you, leave messages out of AI summaries or set the summary, and
   add a note or next step, put messages in a thread you picked or
   keep those about one thing together, act after a delay or on a date, and hold a
@@ -186,7 +186,7 @@ email.
   A query returns the items themselves, with the fields the client asks for,
   not just IDs to fetch afterwards.
 - Bulk operations: one call can act on many items of the same kind (e.g. label
-  40 threads, or mark them read), reporting success or failure per item.
+  40 threads, or mark them seen), reporting success or failure per item.
 - A startup call: one request returns what every client needs at launch
   (account, enabled features, limits, labels, and the first page of the
   inbox).

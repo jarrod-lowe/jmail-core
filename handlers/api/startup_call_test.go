@@ -68,7 +68,7 @@ func (m *member) OneAccount(_ context.Context, id string) (aws.Config, error) {
 		}
 		if r.Operation == "BatchGetItem" {
 			return http.StatusOK, `{"Responses":{"jmail-core-test-main":[{"PK":{"S":"A#` + id + `#T#` + madeUpThread + `"},"rev":{"S":"` + madeUpRev + `"},
-				"subject":{"S":"Made up"},"preview":{"S":"This is"},"newestIn":{"M":{"senderKind":{"S":"person"}}},"unread":{"BOOL":true},"lastAt":{"N":"1798589700123"},"count":{"N":"3"},"arrived":{"N":"2"},
+				"subject":{"S":"Made up"},"preview":{"S":"This is"},"newestIn":{"M":{"senderKind":{"S":"person"}}},"seen":{"BOOL":false},"lastAt":{"N":"1798589700123"},"count":{"N":"3"},"arrived":{"N":"2"},
 				"types":{"M":{"madeup":{"N":"1"},"a":{"N":"2"}}},"labels":{"M":{"inbox":{"M":{"by":{"S":"core"},"at":{"N":"1798589700123"}}}}},
 				"people":{"L":[{"M":{"kind":{"S":"madeup"},"value":{"S":"a"},"name":{"S":"A"}}},{"M":{"kind":{"S":"madeup"},"value":{"S":"b"}}}]}
 			}]},"UnprocessedKeys":{}}`
@@ -77,7 +77,7 @@ func (m *member) OneAccount(_ context.Context, id string) (aws.Config, error) {
 			return http.StatusOK, `{"Items":[{"PK":{"S":"x"},"SK":{"S":"001798589700123#` + madeUpThread + `"}}],"Count":1}`
 		}
 		if strings.HasPrefix(partition(r), "A#"+id+"#MONTH#") {
-			return http.StatusOK, `{"Items":[{"total":{"N":"3"},"unread":{"N":"2"}}],"Count":1}`
+			return http.StatusOK, `{"Items":[{"total":{"N":"3"},"unseen":{"N":"2"}}],"Count":1}`
 		}
 		if partition(r) == "A#"+id+"#LABELS" {
 			return http.StatusOK, `{"Items":[{"PK":{"S":"x"},"SK":{"S":"META"},"rev":{"S":"r"}},
@@ -257,7 +257,7 @@ func TestStartupGivesEachAccountWithItsOwnCredentials(t *testing.T) {
 	}
 	for i, id := range caller.accounts {
 		account := got.Body.Accounts[i]
-		if account.Id != id || account.Name != "Account "+id || account.LiveChannel != "/madeup-live/changes/"+id || account.Language != "en" || account.TimeZone != "Pacific/Auckland" || account.DayStartsAt != 7 || account.Totals.Inbox != (calls.Totals{Total: 3, Unread: 2}) {
+		if account.Id != id || account.Name != "Account "+id || account.LiveChannel != "/madeup-live/changes/"+id || account.Language != "en" || account.TimeZone != "Pacific/Auckland" || account.DayStartsAt != 7 || account.Totals.Inbox != (calls.Totals{Total: 3, Unseen: 2}) {
 			t.Errorf("the account %s is %+v", id, account)
 		}
 		if !reflect.DeepEqual(account.Inbox, onePage) {
@@ -273,7 +273,7 @@ func TestStartupGivesEachAccountWithItsOwnCredentials(t *testing.T) {
 		slices.Sort(asked) // some are side by side
 		prefix := "A#" + id + "#"
 		want := []string{prefix + "L#inbox", prefix + "LABELS", prefix + "STATE", prefix + "T#" + madeUpThread}
-		for _, list := range []string{"inbox", "now", "listen", "desk", "think", "day", "unread"} {
+		for _, list := range []string{"inbox", "now", "listen", "desk", "think", "day", "unseen"} {
 			want = append(want, prefix+"MONTH#"+list)
 		}
 		slices.Sort(want)
@@ -291,7 +291,7 @@ const (
 
 // onePage is what a client gets of the thread that member has in each account.
 var onePage = calls.ThreadPage{Threads: []calls.ListedThread{{
-	Id: madeUpThread, Rev: madeUpRev, Subject: "Made up", Preview: "This is", SenderKind: "person", Unread: true, Count: 3, Arrived: 2, Place: "inbox",
+	Id: madeUpThread, Rev: madeUpRev, Subject: "Made up", Preview: "This is", SenderKind: "person", Count: 3, Arrived: 2, Place: "inbox",
 	LastAt: time.Date(2026, 12, 30, 0, 15, 0, 123e6, time.UTC), Types: []calls.TypeCount{{Type: "a", Count: 2}, {Type: "madeup", Count: 1}},
 	Labels: []calls.ThreadLabel{{Id: "inbox", By: "core", At: time.Date(2026, 12, 30, 0, 15, 0, 123e6, time.UTC)}},
 	People: []calls.Person{{Kind: "madeup", Value: "a", Name: aws.String("A")}, {Kind: "madeup", Value: "b"}},
@@ -300,12 +300,12 @@ var onePage = calls.ThreadPage{Threads: []calls.ListedThread{{
 // Each list has its own count, and one that core's data doesn't mark has none.
 func TestStartupGivesTheCounts(t *testing.T) {
 	w := threadstest.New(t, "a1")
-	for list, n := range map[string][2]int64{"inbox": {5, 2}, "desk": {4, 0}, "unread": {2, 2}, "archive": {900, 1}} {
+	for list, n := range map[string][2]int64{"inbox": {5, 2}, "desk": {4, 0}, "unseen": {2, 2}, "archive": {900, 1}} {
 		for i, month := range []time.Time{threadstest.At, threadstest.At.AddDate(-1, 0, 0)} { // 1 is in an earlier month
 			row := rows.MonthKey("a1", list, month)
-			row["total"], row["unread"] = rows.Number(n[0]-1), rows.Number(n[1])
+			row["total"], row["unseen"] = rows.Number(n[0]-1), rows.Number(n[1])
 			if i == 1 {
-				row["total"], row["unread"] = rows.Number(1), rows.Number(0)
+				row["total"], row["unseen"] = rows.Number(1), rows.Number(0)
 			}
 			w.Put(row)
 		}
@@ -325,10 +325,10 @@ func TestStartupGivesTheCounts(t *testing.T) {
 		t.Fatalf("there are %d accounts", len(got.Accounts))
 	}
 	want := []calls.ListCount{
-		{List: "inbox", Total: 5, Unread: 2}, {List: "now"}, {List: "listen"}, {List: "desk", Total: 4}, {List: "think"}, {List: "day"},
-		{List: "unread", Total: 2, Unread: 2},
+		{List: "inbox", Total: 5, Unseen: 2}, {List: "now"}, {List: "listen"}, {List: "desk", Total: 4}, {List: "think"}, {List: "day"},
+		{List: "unseen", Total: 2, Unseen: 2},
 	}
-	if account := got.Accounts[0]; !slices.Equal(account.Counts, want) || account.Totals.Inbox != (calls.Totals{Total: 5, Unread: 2}) {
+	if account := got.Accounts[0]; !slices.Equal(account.Counts, want) || account.Totals.Inbox != (calls.Totals{Total: 5, Unseen: 2}) {
 		t.Errorf("the counts are %+v, and the totals %+v", account.Counts, account.Totals)
 	}
 }

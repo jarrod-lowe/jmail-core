@@ -85,7 +85,7 @@ func TestARuleLabelsANewThread(t *testing.T) {
 	}
 	one := month{1, 1}
 	w.checkLists(map[string]month{
-		"inbox 2026-12": one, "all 2026-12": one, "unread 2026-12": one, "flagged 2026-12": one, label + " 2026-12": one,
+		"inbox 2026-12": one, "all 2026-12": one, "unseen 2026-12": one, "flagged 2026-12": one, label + " 2026-12": one,
 	})
 }
 
@@ -125,7 +125,7 @@ func TestWhatRulesCanDoWithLabels(t *testing.T) {
 		"nor an ID of something else":                {nil, []rules.Rule{joining("r", putsOn(id("META")), putsOn(id("lb_B")))}, map[string]string{"lb_B": "r"}, "no such label", false},
 		"nor one that puts on a deleted one":         {nil, []rules.Rule{joining("r", putsOn(id("lb_D")), putsOn(id("lb_B"))), joining("r2", putsOn(id("flagged")))}, map[string]string{"flagged": "r2"}, "", false},
 		"no place, and none that only core puts on": {nil, []rules.Rule{joining("r",
-			putsOn(id("archive")), putsOn(id("unread")), takesOff(id("inbox")), takesOff(id("all")), putsOn(id("lb_B")))},
+			putsOn(id("archive")), putsOn(id("unseen")), takesOff(id("inbox")), takesOff(id("all")), putsOn(id("lb_B")))},
 			map[string]string{"lb_B": "r"}, "only core", false},
 		"another thread": {nil, []rules.Rule{joining("r",
 			rules.Step{Do: "labelThread", Args: map[string]any{"thread": id("other"), "label": id("lb_A")}}, putsOn(id("lb_B")))}, map[string]string{"lb_B": "r"}, "", false},
@@ -270,7 +270,7 @@ func TestNoLabelsAfterACrash(t *testing.T) {
 	w.hasLabels(got.ThreadID, nil)
 }
 
-// Somebody moves a thread with mail that they hadn't seen. Only its place is decided again.
+// Somebody moves a thread with mail that they missed. Only its place is decided again.
 func TestAMoveLabelsNothing(t *testing.T) {
 	w := newWorld(t)
 	row, got := w.stores(said(t, 0, "ana"))

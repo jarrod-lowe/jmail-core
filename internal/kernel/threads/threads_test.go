@@ -56,7 +56,7 @@ func TestReadGivesAMessageAsItIs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if thread.ID != stored.ThreadID || thread.Subject != "A title" || !thread.Unread || thread.Rev == "" || thread.More || len(thread.Messages) != 1 {
+	if thread.ID != stored.ThreadID || thread.Subject != "A title" || thread.Seen || thread.Rev == "" || thread.More || len(thread.Messages) != 1 {
 		t.Fatalf("the thread is %+v", thread)
 	}
 	if thread.SenderKind != contract.SenderNotification || !reflect.DeepEqual(thread.About, about) {
@@ -84,7 +84,7 @@ func TestReadGivesAMessageAsItIs(t *testing.T) {
 	}
 	if got.ID != stored.MessageID || got.Type != "madeup" || got.Direction != contract.DirectionIn || !got.SortAt.Equal(threadstest.At) ||
 		got.Title != "A title" || !reflect.DeepEqual(got.Participants, participants) || got.ParticipantCount != 2 ||
-		!slices.Equal(got.DeliveredTo, []string{"me"}) || got.Read || got.SenderVerified != contract.VerifiedYes ||
+		!slices.Equal(got.DeliveredTo, []string{"me"}) || got.Seen || got.SenderVerified != contract.VerifiedYes ||
 		!got.Suspect || !got.Truncated || !got.Lossy || got.FileCount != 2 {
 		t.Errorf("the message is %+v", got)
 	}
@@ -172,8 +172,8 @@ func TestReadOnAfterAMessageThatHasMoved(t *testing.T) {
 	}
 }
 
-// Whether each message is read comes from the thread's row, on every page. One that came since that was read is unread, and
-// one of the account's own is read.
+// Whether each message is seen comes from the thread's row, on every page. One that came since that was read is unseen, and
+// one of the account's own is seen.
 func TestReadSaysWhichAreRead(t *testing.T) {
 	w := threadstest.New(t, "a1")
 	first := w.Store(saying("0"), nil)
@@ -184,7 +184,7 @@ func TestReadSaysWhichAreRead(t *testing.T) {
 		ids = append(ids, id)
 	}
 	for _, n := range []int{0, 2, 53} {
-		w.MarkRead(ids[n])
+		w.MarkSeen(ids[n])
 	}
 	own := rows.MessageInThread("a1", first.ThreadID, ids[50], threadstest.At.Add(50*time.Minute))
 	w.Put(own) // with no number
@@ -199,13 +199,13 @@ func TestReadSaysWhichAreRead(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(rest.Messages) != 4 || !rest.Unread {
-		t.Errorf("the second page has %d messages, or the thread is read", len(rest.Messages))
+	if len(rest.Messages) != 4 || rest.Seen {
+		t.Errorf("the second page has %d messages, or the thread is seen", len(rest.Messages))
 	}
 	for i, m := range slices.Concat(page.Messages, rest.Messages) {
 		n := 53 - i
-		if want := n == 0 || n == 2 || n == 53 || n == 50; m.Read != want {
-			t.Errorf("whether message %d is read is %t", n, m.Read)
+		if want := n == 0 || n == 2 || n == 53 || n == 50; m.Seen != want {
+			t.Errorf("whether message %d is seen is %t", n, m.Seen)
 		}
 	}
 }
@@ -236,15 +236,15 @@ func TestNotFound(t *testing.T) {
 }
 
 func TestOpened(t *testing.T) {
-	for in, want := range map[string][]int{ // r is read, u unread, the newest first
-		"": nil, "r": {0}, "u": {0}, "rrr": {0}, "rrur": {0, 2}, "uuuuuuu": {0, 1, 2, 3, 4}, "ruuuuuu": {0, 1, 2, 3, 4},
+	for in, want := range map[string][]int{ // s is seen, u unseen, the newest first
+		"": nil, "s": {0}, "u": {0}, "sss": {0}, "ssus": {0, 2}, "uuuuuuu": {0, 1, 2, 3, 4}, "suuuuuu": {0, 1, 2, 3, 4},
 		// After a dash comes a page that doesn't start with the latest.
-		"-": nil, "-r": nil, "-u": {0}, "-rrur": {2}, "-ruuuuuu": {1, 2, 3, 4, 5},
+		"-": nil, "-s": nil, "-u": {0}, "-ssus": {2}, "-suuuuuu": {1, 2, 3, 4, 5},
 	} {
 		var messages []threads.Message
 		page, isLater := strings.CutPrefix(in, "-")
 		for _, c := range page {
-			messages = append(messages, threads.Message{Read: c == 'r'})
+			messages = append(messages, threads.Message{Seen: c == 's'})
 		}
 		if got := threads.Opened(messages, !isLater); !slices.Equal(got, want) {
 			t.Errorf("of %q, it opens %v", in, got)

@@ -94,7 +94,7 @@ func listed(t lists.Thread) api.ListedThread {
 		on[i] = api.ThreadLabel{Id: l.ID, By: l.By, At: l.At, From: unlessEmpty(l.From)}
 	}
 	return api.ListedThread{
-		Id: t.ID, Rev: t.Rev, Subject: t.Subject, People: people, Preview: t.Preview, Unread: t.Unread,
+		Id: t.ID, Rev: t.Rev, Subject: t.Subject, People: people, Preview: t.Preview, Seen: t.Seen,
 		SenderKind: api.SenderKind(t.SenderKind), About: aboutOf(t.About),
 		LastAt: t.LastAt, Count: t.Count, Types: types, Place: t.Place, Labels: on, Arrived: t.Arrived, Timer: timerOf(t.Timer),
 	}

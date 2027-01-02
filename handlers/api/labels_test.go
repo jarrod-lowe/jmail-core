@@ -77,11 +77,11 @@ func TestLabels(t *testing.T) {
 	isReply(t, "no labels", labelCall(t, w, getLabels, "", "", ""), http.StatusOK, `{"labels":[]}`)
 	made := labelCall(t, w, postLabel, "", "k1", `{"name":" travel "}`)
 	id := string(labelIn(t, made).Id)
-	travel := func(name string) string { return fmt.Sprintf(`{"id":%q,"name":%q,"total":0,"unread":0}`, id, name) }
+	travel := func(name string) string { return fmt.Sprintf(`{"id":%q,"name":%q,"total":0,"unseen":0}`, id, name) }
 	isReply(t, "made", made, http.StatusOK, travel("travel"))
 	isReply(t, "a repeat", labelCall(t, w, postLabel, "", "k1", `{"name":"travel"}`), http.StatusOK, travel("travel"))
 	shops := newLabel(t, w, "k2", "Shops")
-	other := fmt.Sprintf(`{"id":%q,"name":"Shops","total":0,"unread":0}`, shops)
+	other := fmt.Sprintf(`{"id":%q,"name":"Shops","total":0,"unseen":0}`, shops)
 	isReply(t, "both", labelCall(t, w, getLabels, "", "", ""), http.StatusOK, `{"labels":[`+other+`,`+travel("travel")+`]}`)
 
 	isReply(t, "a key of another request", labelCall(t, w, postLabel, "", "k1", `{"name":"other"}`),
@@ -110,7 +110,7 @@ func TestLabels(t *testing.T) {
 func TestLabelsHaveTheCountsOfTheirLists(t *testing.T) {
 	reply := send(t, &member{t: t, accounts: []string{"a1"}}, getLabels, claims())
 	apitest.Check(t, "listLabels", reply)
-	want := `{"labels":[{"id":"lb_zzzzzzzzzzzzzzzzzzzzzzzzzz","name":"Shops","total":3,"unread":2},{"id":"` + travel + `","name":"travel","total":3,"unread":2}]}`
+	want := `{"labels":[{"id":"lb_zzzzzzzzzzzzzzzzzzzzzzzzzz","name":"Shops","total":3,"unseen":2},{"id":"` + travel + `","name":"travel","total":3,"unseen":2}]}`
 	isReply(t, "two labels", reply, http.StatusOK, want)
 }
 

@@ -52,13 +52,13 @@ func TestTheMistakesInSteps(t *testing.T) {
 			`{"do":"moveThread","args":{"thread":{"ref":"joinThread.thread"},"place":{"id":"spam"}}}`, nil},
 
 		"what setMessage sets": {asksMessage + `,{"do":"setMessage","args":{"message":{"ref":"trigger.message"},"senderKind":"person"}},` +
-			`{"do":"setMessage","args":{"message":{"ref":"trigger.message"},"read":false,"senderKind":"unknown"}},` +
+			`{"do":"setMessage","args":{"message":{"ref":"trigger.message"},"seen":false,"senderKind":"unknown"}},` +
 			`{"do":"setMessage","args":{"message":{"ref":"trigger.message"},"senderKind":{"ref":"message.senderKind"}}}`, nil},
 		"a kind of sender": {asksMessage + `,{"if":["message.senderKind","is",["organisation","bulk"]]},{"if":["message.senderKind","isNot",["notification"]]},` +
 			`{"if":["message.senderKind","exists"]}`, nil},
 
 		// These do nothing, or too much, but it is clear what they say. That is up to whoever makes the rule.
-		"an action before any if": {asksMessage + `,{"do":"setMessage","args":{"message":{"ref":"trigger.message"},"read":true}}`, nil},
+		"an action before any if": {asksMessage + `,{"do":"setMessage","args":{"message":{"ref":"trigger.message"},"seen":true}}`, nil},
 		"steps after a stop":      {`{"stop":true},` + asksMessage + `,` + ifIncoming, nil},
 		"an action twice": {above + `{"do":"moveThread","args":{"thread":{"ref":"message.thread"},"place":{"id":"now"}}},` +
 			`{"do":"moveThread","args":{"thread":{"ref":"message.thread"},"place":{"id":"desk"}}}`, nil},
@@ -81,7 +81,7 @@ func TestTheMistakesInSteps(t *testing.T) {
 		"a value that isn't given": {above + `{"if":["message.type","exists"]},{"if":["message","exists"]},{"if":["trigger.thread","exists"]}`,
 			[]Mistake{{"/steps/3/if/0", unknownValue}, {"/steps/4/if/0", unknownValue}, {"/steps/5/if/0", unknownValue}}},
 		"a value from an action that gives none": {
-			above + `{"do":"setMessage","args":{"message":{"ref":"trigger.message"},"read":true}},{"if":["setMessage.read","exists"]}`,
+			above + `{"do":"setMessage","args":{"message":{"ref":"trigger.message"},"seen":true}},{"if":["setMessage.seen","exists"]}`,
 			[]Mistake{{"/steps/4/if/0", unknownValue}}},
 		"the arguments": {above + `{"do":"moveThread","args":{"a/b~":1,"thread":{"ref":"trigger.message"}}}`,
 			[]Mistake{{"/steps/3/args/a~1b~0", unknownArgument}, {"/steps/3/args/thread", wrongKind}, {"/steps/3/args/place", missing}}},
@@ -91,13 +91,13 @@ func TestTheMistakesInSteps(t *testing.T) {
 				{"/steps/1/args", missing}, {"/steps/2/args/colour", unknownArgument}, {"/steps/2/args", missing},
 				{"/steps/3/args/message", missing}, {"/steps/3/args", missing},
 			}},
-		"what can't be set": {asksMessage + `,{"do":"setMessage","args":{"message":{"ref":"trigger.message"},"read":"yes","senderKind":"robot"}},` +
+		"what can't be set": {asksMessage + `,{"do":"setMessage","args":{"message":{"ref":"trigger.message"},"seen":"yes","senderKind":"robot"}},` +
 			`{"do":"setMessage","args":{"message":{"ref":"trigger.message"},"senderKind":"Person"}},` +
 			`{"do":"setMessage","args":{"message":{"ref":"trigger.message"},"senderKind":{"ref":"message.subject"}}},` +
 			`{"do":"setMessage","args":{"message":{"ref":"trigger.message"},"senderKind":{"id":"person"}}},` +
 			`{"do":"setMessage","args":{"message":{"ref":"trigger.message"},"senderKind":true}}`,
 			[]Mistake{
-				{"/steps/1/args/read", wrongKind}, {"/steps/1/args/senderKind", notThere}, {"/steps/2/args/senderKind", notThere},
+				{"/steps/1/args/seen", wrongKind}, {"/steps/1/args/senderKind", notThere}, {"/steps/2/args/senderKind", notThere},
 				{"/steps/3/args/senderKind", wrongKind}, {"/steps/4/args/senderKind", wrongKind}, {"/steps/5/args/senderKind", wrongKind},
 			}},
 		"what a kind of sender can't be compared with": {
@@ -142,7 +142,7 @@ func TestTheMistakesInSteps(t *testing.T) {
 		"labels that a rule can't put on or take off": {above +
 			`{"do":"labelThread","args":{"thread":{"ref":"message.thread"},"label":{"id":"spam"}}},` +
 			`{"do":"labelThread","args":{"thread":{"ref":"message.thread"},"label":{"id":"archive"}}},` +
-			`{"do":"unlabelThread","args":{"thread":{"ref":"message.thread"},"label":{"id":"unread"}}},` +
+			`{"do":"unlabelThread","args":{"thread":{"ref":"message.thread"},"label":{"id":"unseen"}}},` +
 			`{"do":"unlabelThread","args":{"thread":{"ref":"message.thread"},"label":{"ref":"thread.labels"}}}`,
 			[]Mistake{
 				{"/steps/3/args/label", notThere}, {"/steps/4/args/label", notThere}, {"/steps/5/args/label", notThere},
@@ -168,7 +168,7 @@ func TestTheMistakesInSteps(t *testing.T) {
 				{"/steps/6/if/1", wrongKind}, {"/steps/7/if/1", wrongKind}, {"/steps/8/if/2/0", wrongKind},
 			}},
 		"IDs of other kinds": {
-			above + `{"if":["thread.place","is",[{"id":"lb_a"},"now",{"ref":"message.thread"}]]},{"if":["thread.labels","contains",[{"id":"now"},{"id":"unread"}]]}`,
+			above + `{"if":["thread.place","is",[{"id":"lb_a"},"now",{"ref":"message.thread"}]]},{"if":["thread.labels","contains",[{"id":"now"},{"id":"unseen"}]]}`,
 			[]Mistake{
 				{"/steps/3/if/2/0", notThere}, {"/steps/3/if/2/1", wrongKind}, {"/steps/3/if/2/2", wrongKind},
 				{"/steps/4/if/2/0", notThere}, {"/steps/4/if/2/1", notThere},
@@ -274,7 +274,7 @@ func TestRulesForWhenTimeComes(t *testing.T) {
 		"where it is":       {looks + `,` + moves(`{"ref":"thread.place"}`), nil},
 		"where it waits":    {moves(`{"id":"day"}`), nil},
 		"a message":         {`{"run":"message","args":{"message":{"ref":"trigger.message"}}}`, []Mistake{{"/steps/0/run", unknownModule}}},
-		"marking a message": {`{"do":"setMessage","args":{"message":{"ref":"trigger.message"},"read":true}}`, []Mistake{{"/steps/0/do", unknownAction}}},
+		"marking a message": {`{"do":"setMessage","args":{"message":{"ref":"trigger.message"},"seen":true}}`, []Mistake{{"/steps/0/do", unknownAction}}},
 		"being there":       {looks + `,{"if":["thread.place","is",[{"ref":"timer.next"}]]},{"if":["thread.timer","exists"]}`, nil},
 		"where it went":     {looks + `,` + moves(`{"ref":"thread.next"}`), []Mistake{{"/steps/2/args/place", unknownValue}}},
 	} {
@@ -314,7 +314,7 @@ func TestRulesForTimers(t *testing.T) {
 	}{
 		"no values":          {sets(at), nil},
 		"every kind":         {sets(at + `,"what":"newsletter","next":{"id":"archive"},"label":{"id":"lb_a"},"flag":{"id":"flagged"},"extraWeek":false,"times":2.5`), nil},
-		"every reference":    {sets(at + `,"a":{"ref":"account.timeZone"},"b":{"ref":"account.dayStartsAt"},"c":{"ref":"thread.hasUnread"},"d":{"ref":"thread.place"},"e":{"ref":"timer.a"}`), nil},
+		"every reference":    {sets(at + `,"a":{"ref":"account.timeZone"},"b":{"ref":"account.dayStartsAt"},"c":{"ref":"thread.seen"},"d":{"ref":"thread.place"},"e":{"ref":"timer.a"}`), nil},
 		"as many as can be":  {sets(at + many), nil},
 		"one too many":       {sets(at + many + `,"w":1`), []Mistake{{"/steps/4/args", tooMany}}},
 		"no time":            {sets(`,"what":"a"`), []Mistake{{"/steps/4/args/at", missing}}},

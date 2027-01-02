@@ -52,7 +52,7 @@ func by(thread lists.Thread) string {
 	return strings.Join(all, ", ")
 }
 
-// The rule "Archived is read" that an account starts with.
+// The rule "Archived is seen" that an account starts with.
 func TestArchivedIsRead(t *testing.T) {
 	everywhere(t, dynamotest.Faults{}, func(t *testing.T, w *world) {
 		var ids []string
@@ -63,8 +63,8 @@ func TestArchivedIsRead(t *testing.T) {
 			ids = append(ids, thread)
 			change := Change{Thread: thread, Place: place, Arrived: 2}
 			for _, what := range []string{"first", "repeat"} {
-				if got := w.one(fmt.Sprint("k", i), change); got.Unread != (place != "archive") || got.Place != place {
-					t.Errorf("%s, %s: it is in %s, and unread is %t", place, what, got.Place, got.Unread)
+				if got := w.one(fmt.Sprint("k", i), change); got.Seen == (place != "archive") || got.Place != place {
+					t.Errorf("%s, %s: it is in %s, and unseen is %t", place, what, got.Place, !got.Seen)
 				}
 			}
 		}
@@ -79,15 +79,15 @@ func TestArchivedIsRead(t *testing.T) {
 func TestAMarkByHandBeatsARule(t *testing.T) {
 	everywhere(t, dynamotest.Faults{}, func(t *testing.T, w *world) {
 		thread := w.arrives("c", start, false).ThreadID
-		if got := w.one("k1", Change{Thread: thread, Place: "archive", Read: new(false), Arrived: 1}); !got.Unread { // as it was already
-			t.Error("the rule marked it read")
+		if got := w.one("k1", Change{Thread: thread, Place: "archive", Seen: new(false), Arrived: 1}); got.Seen { // as it was already
+			t.Error("the rule marked it seen")
 		}
-		w.onMove("unread", theMoved("setThread", "read", false))
-		if got := w.one("k2", Change{Thread: thread, Place: "desk", Read: new(true), Arrived: 1}); got.Unread {
-			t.Error("the rule marked it unread")
+		w.onMove("unseen", theMoved("setThread", "seen", false))
+		if got := w.one("k2", Change{Thread: thread, Place: "desk", Seen: new(true), Arrived: 1}); !got.Seen {
+			t.Error("the rule marked it unseen")
 		}
-		if got := w.one("k3", Change{Thread: thread, Place: "now", Arrived: 1}); !got.Unread {
-			t.Error("the rule didn't mark it unread")
+		if got := w.one("k3", Change{Thread: thread, Place: "now", Arrived: 1}); got.Seen {
+			t.Error("the rule didn't mark it unseen")
 		}
 		w.check(1, thread)
 	})
@@ -98,8 +98,8 @@ func TestUndoOfWhatARuleMarked(t *testing.T) {
 	everywhere(t, dynamotest.Faults{}, func(t *testing.T, w *world) {
 		thread := w.arrives("c", start, false).ThreadID
 		gone := w.one("k1", Change{Thread: thread, Place: "archive", Arrived: 1})
-		if back := w.one("k2", Change{Thread: thread, Place: gone.Labels[0].From, Read: new(false), Arrived: 1}); back.Place != "inbox" || !back.Unread {
-			t.Errorf("it is in %s, and unread is %t", back.Place, back.Unread)
+		if back := w.one("k2", Change{Thread: thread, Place: gone.Labels[0].From, Seen: new(false), Arrived: 1}); back.Place != "inbox" || back.Seen {
+			t.Errorf("it is in %s, and unseen is %t", back.Place, !back.Seen)
 		}
 		w.check(1, thread)
 	})
@@ -150,8 +150,8 @@ func TestAMoveByARuleForAMove(t *testing.T) {
 		w.onMove("sorts", when("thread.place", "is", id("now")), theMoved("moveThread", "place", id("desk")))
 		got := w.one("k1", Change{Thread: thread, Place: "now", Timer: until(friday), Arrived: 1})
 		hasTimer(t, "a rule", got, "desk", "")
-		if got.Labels[0].By != "sorts" || got.Labels[0].From != "now" || !got.Unread {
-			t.Errorf("it has %+v, and unread is %t", got.Labels, got.Unread)
+		if got.Labels[0].By != "sorts" || got.Labels[0].From != "now" || got.Seen {
+			t.Errorf("it has %+v, and unseen is %t", got.Labels, !got.Seen)
 		}
 		w.check(1, thread)
 	})
@@ -167,7 +167,7 @@ func TestManyThreadsWithARuleForAMove(t *testing.T) {
 	ids := w.many(30)
 	had := len(table.Requests())
 	for i, got := range w.do("k1", forEach(ids, Change{Place: "archive", Arrived: 1})...) {
-		if got.Thread.Place != "archive" || got.Thread.Unread || len(got.Thread.Labels) != 5 {
+		if got.Thread.Place != "archive" || !got.Thread.Seen || len(got.Thread.Labels) != 5 {
 			t.Errorf("thread %d is %+v", i, got.Thread)
 		}
 	}
@@ -177,7 +177,7 @@ func TestManyThreadsWithARuleForAMove(t *testing.T) {
 	w.check(0, ids...)
 }
 
-// An email arrives while the rules for a move run. The change starts again with it there, so no rule marks read what it
+// An email arrives while the rules for a move run. The change starts again with it there, so no rule marks seen what it
 // didn't see.
 func TestAMessageInTheMiddleOfTheRulesForAMove(t *testing.T) {
 	table := dynamotest.NewTable(t, dynamotest.Faults{})
@@ -208,8 +208,8 @@ func TestAMessageInTheMiddleOfTheRulesForAMove(t *testing.T) {
 	if runs < 2 {
 		t.Fatalf("the rules ran %d times", runs)
 	}
-	if got.Place != "inbox" || got.Labels[0].By != "back-again" || !got.Unread || got.Arrived != 2 {
-		t.Errorf("it is in %s, by %s, and unread is %t", got.Place, got.Labels[0].By, got.Unread)
+	if got.Place != "inbox" || got.Labels[0].By != "back-again" || got.Seen || got.Arrived != 2 {
+		t.Errorf("it is in %s, by %s, and unseen is %t", got.Place, got.Labels[0].By, !got.Seen)
 	}
 	w.check(2, thread, other)
 }

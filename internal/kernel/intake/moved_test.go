@@ -86,12 +86,12 @@ func TestAMessageThatMovesNothing(t *testing.T) {
 func TestWhatTheRulesForAMoveSee(t *testing.T) {
 	w := newWorld(t)
 	w.hasBoth([]rules.Rule{joining("r", putsOn(id("flagged")), putsInPlace("desk"))}, onMove("moved",
-		when("thread.hasUnread", "is", true), when("thread.labels", "contains", id("flagged")), when("thread.place", "is", id("desk")),
-		theMoved("setThread", "read", true), views(ref("trigger.thread")), when("thread.hasUnread", "is", false),
+		when("thread.seen", "is", false), when("thread.labels", "contains", id("flagged")), when("thread.place", "is", id("desk")),
+		theMoved("setThread", "seen", true), views(ref("trigger.thread")), when("thread.seen", "is", true),
 		theMoved("unlabelThread", "label", id("flagged")),
 	))
 	_, got := w.stores(said(t, 0, "ana"))
-	w.isRead(got, true, true)
+	w.isSeen(got, true, true)
 	w.hasLabels(got.ThreadID, nil)
 	one := month{1, 0}
 	w.checkLists(map[string]month{"desk 2026-12": one, "all 2026-12": one})
@@ -99,21 +99,21 @@ func TestWhatTheRulesForAMoveSee(t *testing.T) {
 
 // The first rule that sets it decides.
 func TestTwoRulesThatSetAThread(t *testing.T) {
-	for _, read := range []bool{true, false} {
+	for _, seen := range []bool{true, false} {
 		w := newWorld(t)
-		w.hasBoth(nil, onMove("first", theMoved("setThread", "read", read)), onMove("second", theMoved("setThread", "read", !read)))
+		w.hasBoth(nil, onMove("first", theMoved("setThread", "seen", seen)), onMove("second", theMoved("setThread", "seen", !seen)))
 		_, got := w.stores(said(t, 0, "ana"))
-		w.isRead(got, read, read)
+		w.isSeen(got, seen, seen)
 	}
 }
 
 // What is wrong with a rule ends only that rule.
 func TestSetThreadNeedsARead(t *testing.T) {
 	w := newWorld(t)
-	w.hasBoth(nil, onMove("another", rules.Step{Do: "setThread", Args: map[string]any{"thread": id("other"), "read": true}}),
-		onMove("text", theMoved("setThread", "read", "yes"), theMoved("setThread", "read", true)))
+	w.hasBoth(nil, onMove("another", rules.Step{Do: "setThread", Args: map[string]any{"thread": id("other"), "seen": true}}),
+		onMove("text", theMoved("setThread", "seen", "yes"), theMoved("setThread", "seen", true)))
 	_, got := w.stores(said(t, 0, "ana"))
-	w.isRead(got, false, false)
+	w.isSeen(got, false, false)
 }
 
 // The rules run once. If a move by one of them ran them again, two could move a thread for ever.
@@ -157,7 +157,7 @@ func TestARuleForAMoveCrashes(t *testing.T) {
 	ownrules.Events[i].Modules = append([]string{"crash"}, event.Modules...)
 	defer func() { ownrules.Events[i] = event }()
 	w := newWorld(t)
-	w.hasBoth([]rules.Rule{joining("r", putsInPlace("desk"))}, onMove("moved", theMoved("setThread", "read", true),
+	w.hasBoth([]rules.Rule{joining("r", putsInPlace("desk"))}, onMove("moved", theMoved("setThread", "seen", true),
 		theMoved("labelThread", "label", id("flagged")), theMoved("moveThread", "place", id("archive")), rules.Step{Run: "crash"}))
 	log := logged(t)
 	_, got := w.stores(said(t, 0, "ana"))
@@ -166,7 +166,7 @@ func TestARuleForAMoveCrashes(t *testing.T) {
 	}
 	w.isIn(got.ThreadID, "desk", "r", "")
 	w.hasLabels(got.ThreadID, nil)
-	w.isRead(got, false, false)
+	w.isSeen(got, false, false)
 }
 
 func TestARuleForAMoveCannotRead(t *testing.T) {

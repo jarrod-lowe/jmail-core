@@ -135,7 +135,7 @@ func wantedIn(body api.SearchQuery) (text string, filter searchindex.Filter, thr
 				is("/filters/places/" + strconv.Itoa(i))
 			}
 		}
-		threads = search.Wanted{Places: slices.Compact(slices.Sorted(slices.Values(f.Places))), Labels: idsOf(f.Labels), Unread: f.Unread != nil}
+		threads = search.Wanted{Places: slices.Compact(slices.Sorted(slices.Values(f.Places))), Labels: idsOf(f.Labels), Unseen: f.Unseen != nil}
 		if f.Flagged != nil {
 			threads.Labels = append(threads.Labels, labels.Flagged)
 		}

@@ -29,7 +29,7 @@ func gives(t *testing.T, name string) *[]rules.Values {
 	return got
 }
 
-// again runs the rules for messages that are there, as when somebody who hadn't seen them moves their thread.
+// again runs the rules for messages that are there, as when somebody who missed them moves their thread.
 func (w *world) again(thread, place string, messages ...rows.Item) (after rows.Item) {
 	w.Helper()
 	client := dynamodb.NewFromConfig(w.aws.Config())
@@ -129,13 +129,13 @@ func TestAMoveLeavesTheKindOfSender(t *testing.T) {
 	was := w.rowOf(stored.ThreadID)
 	got := gives(t, "message")
 	w.has(rules.Rule{ID: "r", Steps: []rules.Step{
-		sets(map[string]any{"senderKind": "bulk", "read": true}), {Run: "message", Args: map[string]any{"message": ref("trigger.message")}},
+		sets(map[string]any{"senderKind": "bulk", "seen": true}), {Run: "message", Args: map[string]any{"message": ref("trigger.message")}},
 	}})
 	after := w.again(stored.ThreadID, "archive", needed(row))
 	if kind := (*got)[0]["senderKind"]; kind != "person" {
 		t.Errorf("a rule is told %v", kind)
 	}
-	same(t, "the thread", rows.Item{"newestIn": after[lists.NewestIn], "unread": after["unread"]}, rows.Item{"newestIn": was[lists.NewestIn], "unread": was["unread"]})
+	same(t, "the thread", rows.Item{"newestIn": after[lists.NewestIn], "seen": after["seen"]}, rows.Item{"newestIn": was[lists.NewestIn], "seen": was["seen"]})
 }
 
 // A row has only the first of very many, and an exception must not go by those alone.
@@ -180,37 +180,37 @@ func TestWhatARuleKnowsOfAThread(t *testing.T) {
 		*got = nil
 	}
 	_, first := w.stores(said(t, 0, "ana"))
-	check(rules.Values{"id": (*got)[0]["id"], "labels": []any{}, "hasUnread": false}, rules.Values{})
+	check(rules.Values{"id": (*got)[0]["id"], "labels": []any{}, "seen": true}, rules.Values{})
 
 	row := w.rowOf(first.ThreadID)
-	row["unread"] = boolean(true)
+	row["seen"] = boolean(false)
 	w.put(lists.PutOn(lists.PutOn(row, "lb_b", lists.ByYou, 1), "flagged", lists.ByYou, 1))
 	stored, _ := w.stores(said(t, 1, "ben"))
-	is := rules.Values{"id": rules.ID(first.ThreadID), "place": rules.ID("inbox"), "labels": []any{rules.ID("flagged"), rules.ID("lb_b")}, "hasUnread": true}
+	is := rules.Values{"id": rules.ID(first.ThreadID), "place": rules.ID("inbox"), "labels": []any{rules.ID("flagged"), rules.ID("lb_b")}, "seen": false}
 	from := maps.Clone(is)
 	from["onlyFrom"] = "ana@madeup.example"
 	check(from, rules.Values{})
 
-	// At a move, a message that somebody hadn't seen counts itself.
+	// At a move, a message that somebody missed counts itself.
 	*got = nil
 	w.has(rules.Rule{ID: "r", Steps: []rules.Step{{Run: "thread", Args: map[string]any{"thread": id(first.ThreadID)}}}})
 	w.again(first.ThreadID, "inbox", needed(stored))
 	check(is)
 }
 
-// A thread is read before a message comes that is itself unread.
+// A thread is seen before a message comes that is itself unseen.
 func TestAMessageIsAsideFromItsThread(t *testing.T) {
 	w := newWorld(t)
 	_, first := w.stores(said(t, 0, "ana"))
 	row := w.rowOf(first.ThreadID)
-	row["unread"] = boolean(false)
+	row["seen"] = boolean(true)
 	w.put(row)
 	got := gives(t, "thread")
 	_, next := w.stores(said(t, 1, "ana"))
-	w.isRead(next, false, false)
+	w.isSeen(next, false, false)
 	for _, values := range *got {
-		if values["hasUnread"] == true {
-			t.Error("a rule was told that something else is unread")
+		if values["seen"] == false {
+			t.Error("a rule was told that something else is unseen")
 		}
 	}
 }

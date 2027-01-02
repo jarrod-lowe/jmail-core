@@ -49,12 +49,12 @@ func TestThePlaces(t *testing.T) {
 			t.Errorf("%q is a label", id)
 		}
 	}
-	for _, id := range []string{All, Unread, "", "nowhere"} {
+	for _, id := range []string{All, Unseen, "", "nowhere"} {
 		if IsPlace(id) || IsPlaceByHand(id) {
 			t.Errorf("%q is a place", id)
 		}
 	}
-	for _, id := range []string{Inbox, Trash, Spam, All, Unread} {
+	for _, id := range []string{Inbox, Trash, Spam, All, Unseen} {
 		if !seen[id] {
 			t.Errorf("the file doesn't have %s, which the code names", id)
 		}
@@ -85,7 +85,7 @@ func TestWhatIsPutOnByHand(t *testing.T) {
 }
 
 func TestCounted(t *testing.T) {
-	if want := []string{"inbox", "now", "listen", "desk", "think", "day", "unread"}; !slices.Equal(Counted(), want) {
+	if want := []string{"inbox", "now", "listen", "desk", "think", "day", "unseen"}; !slices.Equal(Counted(), want) {
 		t.Errorf("the ones counted are %q", Counted())
 	}
 }

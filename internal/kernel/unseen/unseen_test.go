@@ -1,4 +1,4 @@
-package unread
+package unseen
 
 import (
 	"math/rand/v2"
@@ -70,19 +70,19 @@ func TestRandomChanges(t *testing.T) {
 func flag(is bool) types.AttributeValue { return &types.AttributeValueMemberBOOL{Value: is} }
 
 func TestARowKeepsTheNumbers(t *testing.T) {
-	row := rows.Item{"unread": flag(false), "arrived": rows.Number(9)}
+	row := rows.Item{"seen": flag(true), "arrived": rows.Number(9)}
 	want := Numbers{{2, 4}, {8, 8}}
 	want.Save(row)
-	if got := Of(row); !slices.Equal(got, want) || !reflect.DeepEqual(row["unread"], flag(true)) {
-		t.Errorf("the row has %v, and unread is %v", got, row["unread"])
+	if got := Of(row); !slices.Equal(got, want) || !reflect.DeepEqual(row["seen"], flag(false)) {
+		t.Errorf("the row has %v, and seen is %v", got, row["seen"])
 	}
 	Numbers(nil).Save(row)
-	if got := Of(row); got != nil || !reflect.DeepEqual(row["unread"], flag(false)) || len(row) != 2 {
-		t.Errorf("a thread that is read has %v, and its row %v", got, row)
+	if got := Of(row); got != nil || !reflect.DeepEqual(row["seen"], flag(true)) || len(row) != 2 {
+		t.Errorf("a thread that is seen has %v, and its row %v", got, row)
 	}
 }
 
-// A thread from before step 5.6 is unread because of the last message that came in. So is one that an older version of core
+// A thread from before step 5.6 is unseen because of the last message that came in. So is one that an older version of core
 // marked since.
 func TestARowWithNoNumbers(t *testing.T) {
 	left := rows.Item{}
@@ -93,12 +93,13 @@ func TestARowWithNoNumbers(t *testing.T) {
 		want  Numbers
 		isOld bool
 	}{
-		"unread":                      {rows.Item{"unread": flag(true), "arrived": rows.Number(3), "count": rows.Number(5)}, Numbers{{3, 3}}, true},
-		"unread, with an empty list":  {rows.Item{"unread": flag(true), "arrived": rows.Number(3), numbers: empty}, Numbers{{3, 3}}, true},
-		"unread, before step 5.4":     {rows.Item{"unread": flag(true), "count": rows.Number(5)}, Numbers{{5, 5}}, true},
-		"read":                        {rows.Item{"unread": flag(false), "arrived": rows.Number(3)}, nil, false},
-		"read, with what was left":    {rows.Item{"unread": flag(false), "arrived": rows.Number(3), numbers: left[numbers]}, nil, false},
-		"unread, with numbers":        {rows.Item{"unread": flag(true), "arrived": rows.Number(3), numbers: left[numbers]}, Numbers{{1, 2}}, false},
+		"unseen":                      {rows.Item{"seen": flag(false), "arrived": rows.Number(3), "count": rows.Number(5)}, Numbers{{3, 3}}, true},
+		"unseen, with an empty list":  {rows.Item{"seen": flag(false), "arrived": rows.Number(3), numbers: empty}, Numbers{{3, 3}}, true},
+		"unseen, before step 5.4":     {rows.Item{"seen": flag(false), "count": rows.Number(5)}, Numbers{{5, 5}}, true},
+		"seen":                        {rows.Item{"seen": flag(true), "arrived": rows.Number(3)}, nil, false},
+		"seen, with what was left":    {rows.Item{"seen": flag(true), "arrived": rows.Number(3), numbers: left[numbers]}, nil, false},
+		"unseen, with numbers":        {rows.Item{"seen": flag(false), "arrived": rows.Number(3), numbers: left[numbers]}, Numbers{{1, 2}}, false},
+		"one that doesn't say":        {rows.Item{"arrived": rows.Number(3), numbers: left[numbers]}, nil, false},
 		"a new one, which has no row": {nil, nil, false},
 	} {
 		if got := Of(c.row); !slices.Equal(got, c.want) || IsOld(c.row) != c.isOld {
@@ -115,15 +116,15 @@ func TestIs(t *testing.T) {
 		number   int64
 		want     bool
 	}{
-		"one that is unread":                         {"1#a", 4, true},
-		"one that is read":                           {"1#a", 5, false},
+		"one that is unseen":                         {"1#a", 4, true},
+		"one that is seen":                           {"1#a", 5, false},
 		"one with no number":                         {"1#a", 0, false},
 		"the last to come, if it has no number":      {"3#c", 0, true},
 		"one that came since the thread's row did":   {"9#z", 7, true},
 		"the last to come, if its number is another": {"3#c", 5, false},
 	} {
 		if got := Is(thread, c.position, c.number); got != c.want {
-			t.Errorf("%s: unread is %t", name, got)
+			t.Errorf("%s: unseen is %t", name, got)
 		}
 	}
 }

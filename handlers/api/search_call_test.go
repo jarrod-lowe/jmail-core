@@ -210,7 +210,7 @@ func TestListingBySender(t *testing.T) {
 
 const aLabel = "lb_mfrggzdfmztwq2lknnwg23tpob"
 
-// newFinder's message is unread, in the inbox, and without labels.
+// newFinder's message is unseen, in the inbox, and without labels.
 func TestSearchByThread(t *testing.T) {
 	f := newFinder(t)
 	label := rows.LabelKey("a1", aLabel)
@@ -246,7 +246,7 @@ func TestSearchByThread(t *testing.T) {
 		}
 	}
 	for filters, want := range map[string]int{
-		`{"places":["inbox"]}`: 1, `{"places":["now","inbox","inbox"]}`: 1, `{"places":["now"]}`: 0, `{"unread":true}`: 1, `{"flagged":true}`: 0,
+		`{"places":["inbox"]}`: 1, `{"places":["now","inbox","inbox"]}`: 1, `{"places":["now"]}`: 0, `{"unseen":true}`: 1, `{"flagged":true}`: 0,
 		`{"labels":["` + aLabel + `"]}`: 0,
 	} {
 		if got := search(filters); got != want {
@@ -261,7 +261,7 @@ func TestSearchByThread(t *testing.T) {
 		t.Errorf("without the flag it finds %d", got)
 	}
 	on("flagged")
-	if got := search(`{"labels":["` + aLabel + `"],"flagged":true,"unread":true,"places":["inbox"],"since":"2026-12-30T00:15:00Z"}`); got != 1 {
+	if got := search(`{"labels":["` + aLabel + `"],"flagged":true,"unseen":true,"places":["inbox"],"since":"2026-12-30T00:15:00Z"}`); got != 1 {
 		t.Errorf("with all filters it finds %d", got)
 	}
 
@@ -319,12 +319,12 @@ func TestWrongFilters(t *testing.T) {
 		`{"text":"a","filters":{"from":[]}}`:                                                          "/filters/from",
 		`{"text":"a","filters":{"from":[{"kind":"madeup"}]}}`:                                         "/filters/from/0/value",
 		`{"text":"a","filters":{"to":[]}}`:                                                            "/filters",
-		`{"filters":{"places":["inbox"],"labels":["` + aLabel + `"],"unread":true,"flagged":true}}`:   "/text",
+		`{"filters":{"places":["inbox"],"labels":["` + aLabel + `"],"unseen":true,"flagged":true}}`:   "/text",
 		`{"text":"a","filters":{"places":["inbox","all"]}}`:                                           "/filters/places/1",
 		`{"text":"a","filters":{"places":["elsewhere"]}}`:                                             "/filters/places/0",
 		`{"text":"a","filters":{"places":[]}}`:                                                        "/filters/places",
 		`{"text":"a","filters":{"labels":["flagged"]}}`:                                               "/filters/labels/0",
-		`{"text":"a","filters":{"unread":false}}`:                                                     "/filters/unread",
+		`{"text":"a","filters":{"unseen":false}}`:                                                     "/filters/unseen",
 		`{"text":"a","filters":{"flagged":false}}`:                                                    "/filters/flagged",
 	} {
 		_, reply := searchWith(t, f, body)

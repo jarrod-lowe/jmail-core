@@ -253,7 +253,7 @@ func TestCoreRulesForWhenATimeComes(t *testing.T) {
 	withoutOurs(t)
 	for what, step := range map[string]map[string]any{
 		"a module":  {"run": "findThread", "args": map[string]any{"message": ref("trigger.message")}},
-		"an action": {"do": "setMessage", "args": map[string]any{"message": ref("trigger.message"), "read": true}},
+		"an action": {"do": "setMessage", "args": map[string]any{"message": ref("trigger.message"), "seen": true}},
 	} {
 		is(t, what+" that needs a message", add(step), http.StatusBadRequest)
 	}
@@ -310,7 +310,7 @@ func TestCoreRulesThatSetATimer(t *testing.T) {
 	is(t, "clear the timer", modifyThreads(t, madeup.Account, rand.Text(), cleared), http.StatusOK)
 }
 
-// The done-when of step 6.26: archiving a thread marks it read, and moving it elsewhere doesn't. The account's copy of the
+// The done-when of step 6.26: archiving a thread marks it seen, and moving it elsewhere doesn't. The account's copy of the
 // starting rules can be from before there was one for that, so this adds the same.
 func TestCoreRulesForWhenAThreadMoves(t *testing.T) {
 	beMember(t)
@@ -323,21 +323,21 @@ func TestCoreRulesForWhenAThreadMoves(t *testing.T) {
 		map[string]any{"run": "thread", "args": map[string]any{"thread": moved}},
 		map[string]any{"if": []any{"thread.place", "is", []any{map[string]any{"id": "archive"}}}},
 		map[string]any{"if": []any{"trigger.movedBy", "is", []any{"you"}}},
-		map[string]any{"do": "setThread", "args": map[string]any{"thread": moved, "read": true}},
+		map[string]any{"do": "setThread", "args": map[string]any{"thread": moved, "seen": true}},
 	}
 	is(t, "add a rule", createRule(t, request), http.StatusOK)
 	thread := titled(t, "Made up").ThreadID
-	seen := arrivedOf(t, thread)
+	known := arrivedOf(t, thread)
 	for _, place := range []string{"desk", "archive"} {
-		move := map[string]any{"id": thread, "place": place, "arrived": seen}
+		move := map[string]any{"id": thread, "place": place, "arrived": known}
 		isNow(t, modifyThreads(t, madeup.Account, rand.Text(), move), place != "archive")
 	}
-	if inList(t, "unread", thread) || !inList(t, "archive", thread) {
-		t.Error("the thread is in the list of unread ones, or not in the archive's")
+	if inList(t, "unseen", thread) || !inList(t, "archive", thread) {
+		t.Error("the thread is in the list of unseen ones, or not in the archive's")
 	}
-	move := map[string]any{"id": thread, "place": "inbox", "read": false, "arrived": seen}
+	move := map[string]any{"id": thread, "place": "inbox", "seen": false, "arrived": known}
 	isNow(t, modifyThreads(t, madeup.Account, rand.Text(), move), true)
-	move = map[string]any{"id": thread, "place": "archive", "read": false, "arrived": seen} // what somebody marks beats the rule
+	move = map[string]any{"id": thread, "place": "archive", "seen": false, "arrived": known} // what somebody marks beats the rule
 	isNow(t, modifyThreads(t, madeup.Account, rand.Text(), move), true)
 }
 

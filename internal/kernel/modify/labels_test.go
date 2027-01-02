@@ -77,13 +77,13 @@ func TestPuttingLabelsOnAndTakingThemOff(t *testing.T) {
 			t.Errorf("the thread changed to %+v", same)
 		}
 		// All in one change. The person didn't know of a message, which matters only to the rest of it.
-		got = w.one("k3", Change{Thread: id, Place: "archive", Read: new(true), Arrived: 1, PutOn: []string{ids[1]}, TakeOff: []string{"flagged", ids[0]}})
-		if !slices.Equal(on(got), ids[1:]) || got.Place != "archive" || got.Unread {
+		got = w.one("k3", Change{Thread: id, Place: "archive", Seen: new(true), Arrived: 1, PutOn: []string{ids[1]}, TakeOff: []string{"flagged", ids[0]}})
+		if !slices.Equal(on(got), ids[1:]) || got.Place != "archive" || !got.Seen {
 			t.Errorf("the thread is %+v", got)
 		}
 		w.check(0, id)
 		w.said("c", in, start.Add(time.Minute))
-		if got = w.one("k4", Change{Thread: id, TakeOff: []string{ids[1]}}); on(got) != nil || got.Place != "inbox" || !got.Unread {
+		if got = w.one("k4", Change{Thread: id, TakeOff: []string{ids[1]}}); on(got) != nil || got.Place != "inbox" || got.Seen {
 			t.Errorf("the thread is %+v", got)
 		}
 		w.check(1, id)
@@ -200,7 +200,7 @@ func TestTheMostLabels(t *testing.T) {
 		w.deletes(ids[0])                                                                // which still does
 		before := w.row(rows.ThreadKey(w.account, id))
 		changes := []Change{
-			{Thread: id, Place: "archive", Read: new(true), Arrived: 1, TakeOff: []string{"flagged"}, PutOn: ids[9:10]},
+			{Thread: id, Place: "archive", Seen: new(true), Arrived: 1, TakeOff: []string{"flagged"}, PutOn: ids[9:10]},
 			{Thread: other, PutOn: ids[9:10]},
 		}
 		for _, what := range []string{"first", "repeat"} {
@@ -230,7 +230,7 @@ func TestTheMostRowsOfOneThread(t *testing.T) {
 	w.do("k1", forEach([]string{first, second}, Change{PutOn: ids[:9], Timer: until("2027-01-08")})...)
 	had := len(table.Requests())
 	w.do("k2", forEach([]string{first, second}, Change{
-		Place: "archive", Read: new(true), Arrived: 1, PutOn: append(slices.Clone(ids[9:]), "flagged"), TakeOff: ids[:9], Timer: until("2027-01-09"),
+		Place: "archive", Seen: new(true), Arrived: 1, PutOn: append(slices.Clone(ids[9:]), "flagged"), TakeOff: ids[:9], Timer: until("2027-01-09"),
 	})...)
 	// The key, the log, the rules, 9 labels, the thread, a row and a month in each of 23 lists, and the old time and the new one.
 	if got := transactions(table.Requests()[had:]); !slices.Equal(got, []int{61, 61}) {
@@ -336,11 +336,11 @@ func TestALabelThatGoesMeanwhile(t *testing.T) {
 func TestTheHashHasTheLabels(t *testing.T) {
 	seen := map[string]Change{}
 	for _, c := range []Change{
-		{Read: new(false)}, {PutOn: []string{"flagged"}}, {TakeOff: []string{"flagged"}}, {PutOn: []string{"flagged"}, Read: new(false)},
-		{PutOn: []string{"flagged"}, Read: new(true)}, {PutOn: []string{"flagged"}, Place: "now"}, {Place: "now"},
-		{Timer: until("2027-01-08")}, {Timer: until("2027-01-09")}, {Timer: until("2027-01-08"), Read: new(false)}, {Timer: until("2027-01-08"), Place: "now"},
+		{Seen: new(false)}, {PutOn: []string{"flagged"}}, {TakeOff: []string{"flagged"}}, {PutOn: []string{"flagged"}, Seen: new(false)},
+		{PutOn: []string{"flagged"}, Seen: new(true)}, {PutOn: []string{"flagged"}, Place: "now"}, {Place: "now"},
+		{Timer: until("2027-01-08")}, {Timer: until("2027-01-09")}, {Timer: until("2027-01-08"), Seen: new(false)}, {Timer: until("2027-01-08"), Place: "now"},
 		{Timer: timerAt(start, map[string]any{"it": "a"})}, {Timer: timerAt(start, map[string]any{"it": rules.ID("a")})}, {Timer: timerAt(start, nil)},
-		{ClearTimer: true}, {ClearTimer: true, Read: new(false)}, {ClearTimer: true, Place: "now"},
+		{ClearTimer: true}, {ClearTimer: true, Seen: new(false)}, {ClearTimer: true, Place: "now"},
 	} {
 		hash, err := hashOf([]Change{c})
 		if err != nil {
@@ -382,7 +382,7 @@ func TestRandomLabelsAtOnce(t *testing.T) {
 						order := random.Perm(len(labels))
 						c := Change{Thread: id, PutOn: []string{labels[order[0]]}, TakeOff: []string{labels[order[1]]}, Arrived: 100}
 						if random.IntN(3) == 0 {
-							c.Place, c.Read = []string{"archive", "trash", "inbox"}[random.IntN(3)], new(false) // or to archive would mark it read
+							c.Place, c.Seen = []string{"archive", "trash", "inbox"}[random.IntN(3)], new(false) // or to archive would mark it seen
 						}
 						changes = append(changes, c)
 					}

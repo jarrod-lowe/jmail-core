@@ -27,11 +27,11 @@ what. **Designed** means another page says how. **Proposed** means it was missin
 | **Sort new mail** | | | |
 | List what is new, with a summary | `GET /threads`, [summaries](README.md#background-work) | Designed | 3, 7 |
 | Tell a person from a shop or a machine, and what belongs together | [`senderKind` and `about`](ORGANISING.md#who-sent-it-and-what-its-about), on each message and thread | Built, for email from GitHub. Email gives its own guess of `senderKind` with the rest of 5.8 | 5 |
-| Mark a thread read or unread | `read` in `threads:modify`, with [`arrived`](ORGANISING.md#moving-a-thread-that-has-just-changed). [Which messages that marks](DATA-MODEL.md#read-state) | Built | 5 |
-| Mark single messages read or unread, and leave the others alone | `messages:modify` | Built (5.6) | 5 |
+| Mark a thread seen or unseen | `seen` in `threads:modify`, with [`arrived`](ORGANISING.md#moving-a-thread-that-has-just-changed). [Which messages that marks](DATA-MODEL.md#read-state) | Built | 5 |
+| Mark single messages seen or unseen, and leave the others alone | `messages:modify` | Built (5.6) | 5 |
 | Move a thread, or many, in one call | `place` in `threads:modify` | Built, for up to 100 | 5 |
 | Move a thread without hiding a reply that came meanwhile | [`arrived`](ORGANISING.md#moving-a-thread-that-has-just-changed) | Built | 5 |
-| Undo a move | The opposite change, with the timer that the thread had, as [a move cancels it](RULES.md#moving-a-thread-cancels-its-timer), and with `read` as false if it was unread, as [a rule can mark it](RULES.md#after-a-thread-moves) (6.26) | Built | 5, 6 |
+| Undo a move | The opposite change, with the timer that the thread had, as [a move cancels it](RULES.md#moving-a-thread-cancels-its-timer), and with `seen` as false if it was unseen, as [a rule can mark it](RULES.md#after-a-thread-moves) (6.26) | Built | 5, 6 |
 | Set, change or clear a thread's timer, alone or with a move | `timer` and `clearTimer` in `threads:modify`. [**A move without one cancels it**](RULES.md#moving-a-thread-cancels-its-timer) | Built (6.12), for any time since 6.20. [Rules](RULES.md#when-its-time-comes) bring it back (6.25) | 6 |
 | Leave some for later | `leftAt` | [Proposed](#left-for-later) | 10 |
 | **Keep track of threads** | | | |
@@ -54,7 +54,7 @@ what. **Designed** means another page says how. **Proposed** means it was missin
 | Change how long mail stays in trash, spam or any other place | A rule, ["Keep for 30 days"](RULES.md#after-a-thread-moves) or one like it | Designed | 9 |
 | Block a sender, or a whole domain | The label "Blocked" [on a contact](ORGANISING.md#contacts) with that address, like any other. [The rule](RULES.md#trash-and-spam) does the rest. A client finds the label by the one that the rule "Blocked senders" names, as it can have another name | Built (6.21). An account with its own copy of the rules from before has to [add the rule](RULES.md#when-starting-rules-change), which brings the label | 6 |
 | Leave mail out of summaries, or give it a summary of the user's own | [Summaries by rule](RULES.md#summaries) | Designed | 7 |
-| Archive, file or mark mail read by rule, and know which rule did it | [Your rules](RULES.md#when-your-rule-moves-a-thread) | Built (6.14) | 6 |
+| Archive, file or mark mail seen by rule, and know which rule did it | [Your rules](RULES.md#when-your-rule-moves-a-thread) | Built (6.14) | 6 |
 | Send messages like one to a thread the user picks | [Joining a thread](RULES.md#joining-a-thread) | Designed | 6 |
 | Archive a thread by rule after an hour, say, or bring it back on a date in the message, and know when | [Timers](RULES.md#timers) | Built (6.20), but for the date, which needs a module that reads it | 6 |
 | Add a next step or note by rule, or [finish one](RULES.md#finishing-messages), and know which rule did | [Adding a message](RULES.md#adding-a-message) | Designed | 11 |
@@ -84,7 +84,7 @@ All of this is **proposed**, but for the totals, which core has.
 
 ### Totals for each place
 
-Startup gives the total and unread count of each place but archive, trash and spam, and of `unread`, in `counts`. They are
+Startup gives the total and unseen count of each place but archive, trash and spam, and of `unseen`, in `counts`. They are
 the sums of that list's [month rows](DATA-MODEL.md#sync), read side by side, so there is nothing new to store or keep right.
 Archive is left out, as it covers many years. Which are counted is `counted` in [core's own
 labels](ORGANISING.md#places). Sync gives the changes, from which a client can keep them right.

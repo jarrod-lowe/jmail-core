@@ -1,4 +1,4 @@
-// Package modify makes the changes to threads that a person asks for: it moves them, marks them read or unread, puts
+// Package modify makes the changes to threads that a person asks for: it moves them, marks them seen or unseen, puts
 // labels on them and takes them off, and sets and clears their timers.
 // "Places" in ORGANISING.md says what a move is. "Read state" in DATA-MODEL.md says which messages a mark is on, and
 // "Commits" there how a repeated request is known.
@@ -30,7 +30,7 @@ import (
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/repeats"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/rules"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/threading"
-	"github.com/jarrod-lowe/jmail-core/internal/kernel/unread"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/unseen"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
 	"golang.org/x/sync/errgroup"
 )
@@ -67,9 +67,9 @@ type LabelAt struct {
 type Change struct {
 	Thread string
 	Place  string // empty if it isn't to move
-	Read   *bool  // nil if it isn't to be marked
-	// Arrived is the thread's lists.Arrived, as far as the person knew. So they haven't seen what has a higher number. Only
-	// a move and marking read use it.
+	Seen   *bool  // nil if it isn't to be marked
+	// Arrived is the thread's lists.Arrived, as far as the person knew. So they missed what has a higher number. Only
+	// a move and marking seen use it.
 	Arrived int64
 	// The IDs of labels, each once: the account's own, or those that labels.IsByHand says.
 	PutOn, TakeOff []string
@@ -280,9 +280,9 @@ func hashOf(changes []Change) ([]byte, error) {
 	type change struct {
 		Thread  string
 		Place   string `json:",omitzero"`
-		Read    bool
+		Seen    bool
 		Arrived int64
-		Unread  bool     `json:",omitzero"` // to mark unread, with something else. A move alone has no Read either
+		Unseen  bool     `json:",omitzero"` // to mark unseen, with something else. A move alone has no Seen either
 		PutOn   []string `json:",omitzero"`
 		TakeOff []string `json:",omitzero"`
 		Timer   []any    `json:",omitzero"` // its time and its values
@@ -293,9 +293,9 @@ func hashOf(changes []Change) ([]byte, error) {
 		Threads []change
 	}{Call: "threads:modify"}
 	for _, c := range changes {
-		one := change{Thread: c.Thread, Place: c.Place, Read: c.Read != nil && *c.Read, PutOn: c.PutOn, TakeOff: c.TakeOff, Timer: timerAsked(c.Timer), Clear: c.ClearTimer}
-		one.Unread = c.Read != nil && !*c.Read && (c.Place != "" || len(c.PutOn)+len(c.TakeOff) > 0 || c.Timer != nil || c.ClearTimer)
-		if one.Read || c.Place != "" {
+		one := change{Thread: c.Thread, Place: c.Place, Seen: c.Seen != nil && *c.Seen, PutOn: c.PutOn, TakeOff: c.TakeOff, Timer: timerAsked(c.Timer), Clear: c.ClearTimer}
+		one.Unseen = c.Seen != nil && !*c.Seen && (c.Place != "" || len(c.PutOn)+len(c.TakeOff) > 0 || c.Timer != nil || c.ClearTimer)
+		if one.Seen || c.Place != "" {
 			one.Arrived = c.Arrived
 		}
 		asked.Threads = append(asked.Threads, one)
@@ -345,7 +345,7 @@ func (m *Modifier) beforeMoves(ctx context.Context, changes []Change) error {
 		}
 		c := moves[text(row[rows.PK])]
 		group.Go(func() error {
-			if _, tooMany, err := m.unseen(ctx, c, row); err != nil || tooMany { // if there are too many, it won't move
+			if _, tooMany, err := m.missed(ctx, c, row); err != nil || tooMany { // if there are too many, it won't move
 				return err
 			}
 			// It changes only keys, which no client sees, so its log names no thread.
@@ -423,7 +423,7 @@ func (a *attempt) piece(ctx context.Context, key string, request []byte, changes
 }
 
 // fetch reads what the changes are most likely to need: the threads, the labels to put on, and the place in its thread of
-// the last message of each that is to be marked unread.
+// the last message of each that is to be marked unseen.
 func (a *attempt) fetch(ctx context.Context, changes []Change) error {
 	var keys []rows.Item
 	for _, c := range changes {
@@ -439,10 +439,10 @@ func (a *attempt) fetch(ctx context.Context, changes []Change) error {
 	}
 	keys = nil
 	for _, c := range changes {
-		if c.Read == nil || *c.Read {
+		if c.Seen == nil || *c.Seen {
 			continue
 		}
-		if last := unread.LastIn(a.tx.Fetched(rows.ThreadKey(a.account, c.Thread))); last != nil {
+		if last := unseen.LastIn(a.tx.Fetched(rows.ThreadKey(a.account, c.Thread))); last != nil {
 			keys = append(keys, last)
 		}
 	}
@@ -482,14 +482,14 @@ func (a *attempt) one(ctx context.Context, n int, c Change) (Result, error) {
 	if tooMany {
 		return refuse(Result{TooManyLabels: true})
 	}
-	if c.Read != nil {
+	if c.Seen != nil {
 		if after, marked, err = a.mark(ctx, c, after); err != nil {
 			return Result{}, err
 		}
 	}
 	if moved {
 		after, err = intake.Moved{
-			Account: a.account, Thread: c.Thread, Before: thread, After: after, Looked: looked, Marked: c.Read != nil,
+			Account: a.account, Thread: c.Thread, Before: thread, After: after, Looked: looked, Marked: c.Seen != nil,
 			Timed: c.Timer.Is(lists.TimerOf(after)) && c.Timer != nil, At: a.now(), // those for messages that came may have set another
 		}.Run(ctx, a.tx, a.rules)
 		if err != nil {
@@ -548,11 +548,11 @@ func (a *attempt) label(ctx context.Context, n int, c Change, thread rows.Item) 
 // up somewhere else, without the timer that came with the move, or with another. In trash and spam no rule would bring it back, so that move is
 // refused. looked has the threads that those rules look at.
 func (a *attempt) move(ctx context.Context, c Change, thread rows.Item, looked map[string]bool) (after rows.Item, refused bool, err error) {
-	unseen, tooMany, err := a.unseen(ctx, c, thread)
+	missed, tooMany, err := a.missed(ctx, c, thread)
 	if err != nil {
 		return nil, false, err
 	}
-	if tooMany || len(unseen) > 0 && isHidden(c.Place) {
+	if tooMany || len(missed) > 0 && isHidden(c.Place) {
 		return thread, true, nil
 	}
 	// Read once, for all the threads of the piece. If the thread that they were read for then doesn't fit, the change no longer
@@ -564,16 +564,16 @@ func (a *attempt) move(ctx context.Context, c Change, thread rows.Item, looked m
 	}
 	now := a.now()
 	after, _ = c.time(lists.Move(thread, c.Place, lists.ByYou, now.UnixMilli()))
-	after, err = intake.PlaceAgain(ctx, a.tx, a.rules[ownrules.Arrives], a.account, c.Thread, after, unseen, looked, now)
+	after, err = intake.PlaceAgain(ctx, a.tx, a.rules[ownrules.Arrives], a.account, c.Thread, after, missed, looked, now)
 	return after, false, err
 }
 
-// maxUnseen is the most messages that a move runs the rules for again.
-const maxUnseen = 100
+// maxMissed is the most messages that a move runs the rules for again.
+const maxMissed = 100
 
-// unseen gives the rows of the messages that came in to a thread and that the person didn't know of, in the order that they
+// missed gives the rows of the messages that came in to a thread and that the person didn't know of, in the order that they
 // came, or says that there are too many. As with members, a commit can use it if it has read the thread's row.
-func (m *Modifier) unseen(ctx context.Context, c Change, thread rows.Item) (found []rows.Item, tooMany bool, err error) {
+func (m *Modifier) missed(ctx context.Context, c Change, thread rows.Item) (found []rows.Item, tooMany bool, err error) {
 	if lists.Arrived(thread) <= c.Arrived {
 		return nil, false, nil
 	}
@@ -583,12 +583,12 @@ func (m *Modifier) unseen(ctx context.Context, c Change, thread rows.Item) (foun
 	}
 	members = slices.DeleteFunc(members, c.knows)
 	slices.SortStableFunc(members, func(a, b member) int { return cmp.Compare(a.number, b.number) })
-	for some := range slices.Chunk(members, maxUnseen) {
+	for some := range slices.Chunk(members, maxMissed) {
 		messages, err := m.incoming(ctx, c.Thread, some, intake.PlaceAgainNeeds)
 		if err != nil {
 			return nil, false, err
 		}
-		if found = append(found, messages...); len(found) > maxUnseen {
+		if found = append(found, messages...); len(found) > maxMissed {
 			return nil, true, nil
 		}
 	}
@@ -601,7 +601,7 @@ type member struct {
 	number  int64 // see lists.Arrived. It is 0 for one of the account's own, and for most from before step 5.4
 }
 
-// knows says whether the person had seen the message.
+// knows says whether the person knew of the message.
 func (c Change) knows(m member) bool { return m.number <= c.Arrived }
 
 // members gives all the messages of a thread, the oldest first. A commit doesn't check this query, and needn't: whatever
@@ -662,14 +662,14 @@ func (a *attempt) save(id string, before, after rows.Item) error {
 	return lists.Update(a.tx, a.account, id, before, after)
 }
 
-// mark marks the thread read, up to the last message that the person knew of, or marks the last one that came in unread. It
+// mark marks the thread seen, up to the last message that the person knew of, or marks the last one that came in unseen. It
 // gives the thread's row as it then is, and says whether anything changes. That can be with no change to whether the thread
-// is unread.
+// is unseen.
 func (a *attempt) mark(ctx context.Context, c Change, thread rows.Item) (after rows.Item, changes bool, err error) {
-	if !*c.Read {
-		return unread.MarkLast(ctx, a.tx, a.account, thread)
+	if !*c.Seen {
+		return unseen.MarkLast(ctx, a.tx, a.account, thread)
 	}
-	was := unread.Of(thread)
+	was := unseen.Of(thread)
 	now := was.Without(1, c.Arrived)
 	if slices.Equal(now, was) {
 		return thread, false, nil

@@ -76,11 +76,11 @@ var All = []Module{
 		},
 	}, Core.FindThread, false},
 	{manifest.Manifest{
-		Module: "thread", ContractVersion: manifest.Version, Version: 2,
+		Module: "thread", ContractVersion: manifest.Version, Version: 3,
 		Args: []manifest.Arg{needs("thread", manifest.Thread)},
 		Variables: []manifest.Variable{
 			gives("id", manifest.Thread), gives("place", manifest.Place), gives("labels", manifest.Labels),
-			gives("hasUnread", manifest.YesNo), gives("onlyFrom", manifest.Text), gives("timer", manifest.YesNo),
+			gives("seen", manifest.YesNo), gives("onlyFrom", manifest.Text), gives("timer", manifest.YesNo),
 		},
 	}, Core.OfThread, false},
 	{manifest.Manifest{

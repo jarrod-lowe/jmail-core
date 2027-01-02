@@ -104,9 +104,9 @@ func TestAHundredThreads(t *testing.T) {
 	ids := w.many(100)
 	had := len(table.Requests())
 	var names []string
-	for i, got := range w.do("k1", forEach(ids, Change{Read: new(true), Arrived: 1})...) {
-		if got.Thread == nil || got.Thread.ID != ids[i] || got.Thread.Unread || got.Conflict {
-			t.Errorf("thread %d isn't in its place, or isn't read", i)
+	for i, got := range w.do("k1", forEach(ids, Change{Seen: new(true), Arrived: 1})...) {
+		if got.Thread == nil || got.Thread.ID != ids[i] || !got.Thread.Seen || got.Conflict {
+			t.Errorf("thread %d isn't in its place, or isn't seen", i)
 		}
 		names = append(names, "a1/"+ids[i])
 	}
@@ -141,7 +141,7 @@ func TestMoreThreadsFitIfTheyNeedLess(t *testing.T) {
 		ids = append(ids, w.said("c"+strconv.Itoa(n), in, start.Add(time.Duration(n)*time.Second)).ThreadID)
 	}
 	had := len(table.Requests())
-	w.do("k1", forEach(ids, Change{Read: new(true), Arrived: 1})...)
+	w.do("k1", forEach(ids, Change{Seen: new(true), Arrived: 1})...)
 	// The key, the log, 3 months, and 4 for each thread.
 	if got := transactions(table.Requests()[had:]); !slices.Equal(got, []int{97, 73}) {
 		t.Errorf("the transactions have %v rows", got)
@@ -209,7 +209,7 @@ func TestARequestCarriesOn(t *testing.T) {
 func TestTwoSendsOfManyThreadsAtOnce(t *testing.T) {
 	everywhere(t, dynamotest.Faults{Conflict: 0.05}, func(t *testing.T, w *world) {
 		ids := w.many(40)
-		changes := forEach(ids, Change{Place: "archive", Read: new(true), Arrived: 1})
+		changes := forEach(ids, Change{Place: "archive", Seen: new(true), Arrived: 1})
 		var group sync.WaitGroup
 		for range 3 {
 			group.Go(func() {
@@ -219,7 +219,7 @@ func TestTwoSendsOfManyThreadsAtOnce(t *testing.T) {
 					return
 				}
 				for i, got := range results {
-					if got.Thread == nil || got.Thread.ID != ids[i] || got.Thread.Place != "archive" || got.Thread.Unread {
+					if got.Thread == nil || got.Thread.ID != ids[i] || got.Thread.Place != "archive" || !got.Thread.Seen {
 						t.Errorf("the result for thread %d is %+v", i, got)
 					}
 				}
@@ -260,20 +260,20 @@ func TestAMoveAndAMarkTogether(t *testing.T) {
 	everywhere(t, dynamotest.Faults{}, func(t *testing.T, w *world) {
 		stored := w.said("c", in, start)
 		id := stored.ThreadID
-		if got := w.one("k1", Change{Thread: id, Place: "archive", Read: new(true), Arrived: 1}); got.Place != "archive" || got.Unread {
+		if got := w.one("k1", Change{Thread: id, Place: "archive", Seen: new(true), Arrived: 1}); got.Place != "archive" || !got.Seen {
 			t.Errorf("the thread is %+v", got)
 		}
-		if !w.isRead(stored.MessageID) || len(w.changesOf()) != 1 {
-			t.Error("the message isn't read, or it is more than one change")
+		if !w.isSeen(stored.MessageID) || len(w.changesOf()) != 1 {
+			t.Error("the message isn't seen, or it is more than one change")
 		}
 		w.check(0, id)
-		if got := w.one("k2", Change{Thread: id, Place: "archive", Read: new(false), Arrived: 1}); got.Place != "archive" || !got.Unread {
+		if got := w.one("k2", Change{Thread: id, Place: "archive", Seen: new(false), Arrived: 1}); got.Place != "archive" || got.Seen {
 			t.Errorf("the thread is %+v", got)
 		}
 		w.check(1, id)
 		for name, c := range map[string]Change{
 			"only the move": {Thread: id, Place: "archive", Arrived: 1},
-			"read":          {Thread: id, Place: "archive", Read: new(true), Arrived: 1},
+			"seen":          {Thread: id, Place: "archive", Seen: new(true), Arrived: 1},
 		} {
 			if _, err := w.modifier().Do(t.Context(), "k2", []Change{c}); !errors.Is(err, repeats.ErrKeyUsed) {
 				t.Errorf("%s has the hash of another request: %v", name, err)
@@ -281,20 +281,20 @@ func TestAMoveAndAMarkTogether(t *testing.T) {
 		}
 
 		// The person didn't know of this message. So a move to trash is refused, and then nothing is marked either.
-		unseen := w.said("c", in, start.Add(time.Minute))
+		missed := w.said("c", in, start.Add(time.Minute))
 		before := w.row(rows.ThreadKey(w.account, id))
-		if got := w.do("k3", Change{Thread: id, Place: "trash", Read: new(true), Arrived: 1})[0]; !got.Conflict || got.Thread.Rev != text(before[rows.Rev]) {
+		if got := w.do("k3", Change{Thread: id, Place: "trash", Seen: new(true), Arrived: 1})[0]; !got.Conflict || got.Thread.Rev != text(before[rows.Rev]) {
 			t.Errorf("the result is %+v", got)
 		}
-		if w.isRead(stored.MessageID) {
-			t.Error("the message is read, though the move was refused")
+		if w.isSeen(stored.MessageID) {
+			t.Error("the message is seen, though the move was refused")
 		}
-		// To the desk, the rules bring it back for what came. Only what the person knew of is read.
-		if got := w.one("k4", Change{Thread: id, Place: "desk", Read: new(true), Arrived: 1}); got.Place != "now" || !got.Unread {
+		// To the desk, the rules bring it back for what came. Only what the person knew of is seen.
+		if got := w.one("k4", Change{Thread: id, Place: "desk", Seen: new(true), Arrived: 1}); got.Place != "now" || got.Seen {
 			t.Errorf("the thread is %+v", got)
 		}
-		if !w.isRead(stored.MessageID) || w.isRead(unseen.MessageID) {
-			t.Error("it isn't only the message that was seen that is read")
+		if !w.isSeen(stored.MessageID) || w.isSeen(missed.MessageID) {
+			t.Error("it isn't only the message that the person knew of that is seen")
 		}
 		w.check(1, id)
 	})
@@ -332,7 +332,7 @@ func TestARequestThatRunsOutOfTime(t *testing.T) {
 		return table.Answer(r)
 	}))
 	ids := w.many(20)
-	changes := forEach(ids, Change{Read: new(true), Arrived: 1})
+	changes := forEach(ids, Change{Seen: new(true), Arrived: 1})
 	slow = true
 	ctx, cancel := context.WithTimeout(t.Context(), enough+600*time.Millisecond)
 	defer cancel()
@@ -366,8 +366,8 @@ func TestAPieceThatLosesOnce(t *testing.T) {
 	}))
 	ids = w.many(10)
 	armed = true
-	got := w.do("k1", forEach(ids, Change{Read: new(true), Arrived: 1})...)
-	if got[5].Thread.Place != "desk" || got[5].Thread.Unread {
+	got := w.do("k1", forEach(ids, Change{Seen: new(true), Arrived: 1})...)
+	if got[5].Thread.Place != "desk" || !got[5].Thread.Seen {
 		t.Errorf("the thread that another moved is %+v", got[5].Thread)
 	}
 	if lists.Place(w.row(rows.ThreadKey("a1", ids[5]))) != "desk" {

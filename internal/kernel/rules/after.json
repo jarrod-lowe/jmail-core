@@ -22,11 +22,11 @@
       {"if": ["thread.place", "is", [{"id": "trash"}]]},
       {"do": "moveThread", "args": {"thread": {"ref": "message.thread"}, "place": {"id": "inbox"}}}
     ]},
-  {"id": "new-mail-is-unread", "when": "message.arrives", "name": "New mail is unread",
-    "description": "Nothing above marked it read. So a thread is unread when mail comes in, even if that is older than what you have read.",
+  {"id": "new-mail-is-unseen", "when": "message.arrives", "name": "New mail is unseen",
+    "description": "Nothing above marked it seen. So a thread is unseen when mail comes in, even if that is older than what you have seen.",
     "steps": [
       {"run": "message", "args": {"message": {"ref": "trigger.message"}}},
       {"if": ["message.incoming", "is", [true]]},
-      {"do": "setMessage", "args": {"message": {"ref": "trigger.message"}, "read": false}}
+      {"do": "setMessage", "args": {"message": {"ref": "trigger.message"}, "seen": false}}
     ]}
 ]

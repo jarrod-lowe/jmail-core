@@ -129,7 +129,7 @@ func TestWritesGoThroughTogether(t *testing.T) {
 		tx.Delete("P", "removed")
 		tx.DeleteUnread("P", "removed-unread")
 		tx.PutUnread(item("P", "unread"))
-		tx.Add("P", "month", map[string]int64{"total": 2, "unread": 1})
+		tx.Add("P", "month", map[string]int64{"total": 2, "unseen": 1})
 		tx.Add("P", "month", map[string]int64{"total": 3})
 		tx.Log(rows.Item{"event": rows.Text("tested")})
 	})
@@ -160,7 +160,7 @@ func TestWritesGoThroughTogether(t *testing.T) {
 	if str(all[key{"P", "changed"}], "is") != "new" {
 		t.Error("the row wasn't changed")
 	}
-	if month := all[key{"P", "month"}]; num(month, "total") != "5" || num(month, "unread") != "1" {
+	if month := all[key{"P", "month"}]; num(month, "total") != "5" || num(month, "unseen") != "1" {
 		t.Errorf("the month is %v", month)
 	}
 }

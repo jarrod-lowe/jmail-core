@@ -31,7 +31,7 @@ type threadPage struct {
 type listedThread struct {
 	ID      string `json:"id"`
 	Subject string `json:"subject"`
-	Unread  bool   `json:"unread"`
+	Seen    bool   `json:"seen"`
 	Place   string `json:"place"`
 	Types   []struct {
 		Type  string `json:"type"`
@@ -52,7 +52,7 @@ type startupReply struct {
 		DayStartsAt int         `json:"dayStartsAt"`
 		Counts      []listCount `json:"counts"`
 		Totals      struct {
-			Inbox struct{ Total, Unread int } `json:"inbox"`
+			Inbox struct{ Total, Unseen int } `json:"inbox"`
 		} `json:"totals"`
 		Inbox       threadPage `json:"inbox"`
 		Labels      []label    `json:"labels"`
@@ -81,7 +81,7 @@ type startupReply struct {
 type listCount struct {
 	List   string `json:"list"`
 	Total  int    `json:"total"`
-	Unread int    `json:"unread"`
+	Unseen int    `json:"unseen"`
 }
 
 // countOf is a list's count, or nothing if startup doesn't give one.
@@ -143,11 +143,11 @@ func TestCoreListThreadsHasANewMessageFirst(t *testing.T) {
 			t.Errorf("%s doesn't have the new thread first", where)
 			return
 		}
-		if first := page.Threads[0]; first.Subject != "Made up" || !first.Unread || first.Place != "inbox" {
+		if first := page.Threads[0]; first.Subject != "Made up" || first.Seen || first.Place != "inbox" {
 			t.Errorf("%s doesn't show the new thread as it is", where)
 		}
 	}
-	for _, list := range []string{"inbox", "all", "unread"} {
+	for _, list := range []string{"inbox", "all", "unseen"} {
 		reply := loggedIn(t).ListThreads(listOf(madeup.Account, list))
 		reply.Answered()
 		fits(t, "listThreads", reply)
@@ -161,14 +161,14 @@ func TestCoreListThreadsHasANewMessageFirst(t *testing.T) {
 	}
 	after := startup(t).Accounts[0]
 	isFirst("startup", after.Inbox)
-	if after.Totals.Inbox.Total != before.Total+1 || after.Totals.Inbox.Unread != before.Unread+1 {
-		t.Errorf("the total went up by %d and the unread by %d, not each by 1",
-			after.Totals.Inbox.Total-before.Total, after.Totals.Inbox.Unread-before.Unread)
+	if after.Totals.Inbox.Total != before.Total+1 || after.Totals.Inbox.Unseen != before.Unseen+1 {
+		t.Errorf("the total went up by %d and the unseen by %d, not each by 1",
+			after.Totals.Inbox.Total-before.Total, after.Totals.Inbox.Unseen-before.Unseen)
 	}
-	for _, list := range []string{"inbox", "unread"} {
+	for _, list := range []string{"inbox", "unseen"} {
 		was, is := countOf(started.Counts, list), countOf(after.Counts, list)
-		if is.List != list || is.Total != was.Total+1 || is.Unread != was.Unread+1 {
-			t.Errorf("the count of %s went up by %d, and its unread by %d, not each by 1", list, is.Total-was.Total, is.Unread-was.Unread)
+		if is.List != list || is.Total != was.Total+1 || is.Unseen != was.Unseen+1 {
+			t.Errorf("the count of %s went up by %d, and its unseen by %d, not each by 1", list, is.Total-was.Total, is.Unseen-was.Unseen)
 		}
 	}
 	if len(after.Counts) != 7 {
@@ -232,7 +232,7 @@ func TestCoreListThreadsHasAConversationAsOne(t *testing.T) {
 			continue
 		}
 		found++
-		if len(thread.Types) != 1 || thread.Types[0].Count != 3 || thread.Subject != "Made up 0" || !thread.Unread {
+		if len(thread.Types) != 1 || thread.Types[0].Count != 3 || thread.Subject != "Made up 0" || thread.Seen {
 			t.Error("the list doesn't show the thread as it is")
 		}
 	}

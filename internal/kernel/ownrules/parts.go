@@ -126,14 +126,14 @@ var Actions = []Does{
 	{Name: "moveThread", Takes: []manifest.Arg{needs("thread", manifest.Thread), needs("place", manifest.Place)}},
 	{Name: "labelThread", Takes: []manifest.Arg{needs("thread", manifest.Thread), needs("label", aLabel)}},
 	{Name: "unlabelThread", Takes: []manifest.Arg{needs("thread", manifest.Thread), needs("label", aLabel)}},
-	{Name: "setThread", Takes: []manifest.Arg{needs("thread", manifest.Thread), needs("read", manifest.YesNo)}},
+	{Name: "setThread", Takes: []manifest.Arg{needs("thread", manifest.Thread), needs("seen", manifest.YesNo)}},
 	{
 		Name: "setTimer", Takes: []manifest.Arg{needs("thread", manifest.Thread), needs("at", manifest.Moment)},
 		TakesOwn: lists.MaxTimerValues,
 	},
 	{Name: "setMessage", NeedsAny: true, Takes: []manifest.Arg{
 		needs("message", manifest.Message),
-		{Key: "read", Type: manifest.Type{Kind: manifest.YesNo}},
+		{Key: "seen", Type: manifest.Type{Kind: manifest.YesNo}},
 		{Key: "senderKind", Type: manifest.Type{Kind: manifest.Choice, Values: modules.SenderKinds}},
 		{Key: "about", Type: manifest.Type{Kind: manifest.About}},
 	}},

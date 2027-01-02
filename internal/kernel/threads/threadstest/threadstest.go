@@ -24,7 +24,7 @@ import (
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/commit"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/intake"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/lists"
-	"github.com/jarrod-lowe/jmail-core/internal/kernel/unread"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/unseen"
 	"github.com/jarrod-lowe/jmail-core/internal/madeup/madeuptype"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
 )
@@ -131,7 +131,7 @@ func file(id, role string, data []byte) intake.File {
 	return intake.File{ID: id, Role: role, Size: int64(len(data)), SHA256: hex.EncodeToString(hash[:]), MediaType: "text/plain"}
 }
 
-// Join puts messages in one thread, in the order that they arrived in. All are unread, and the thread's other messages are
+// Join puts messages in one thread, in the order that they arrived in. All are unseen, and the thread's other messages are
 // read. Core can't join them itself, as they have no key in common.
 func (w *World) Join(thread string, messages ...string) {
 	w.t.Helper()
@@ -142,7 +142,7 @@ func (w *World) Join(thread string, messages ...string) {
 	}
 	w.changeThread(thread, func(row rows.Item) {
 		row["arrived"] = rows.Number(int64(len(messages)))
-		var numbers unread.Numbers
+		var numbers unseen.Numbers
 		for i := range messages {
 			numbers = numbers.With(int64(i + 1))
 		}
@@ -162,13 +162,13 @@ func ID(n int) string {
 	return strings.Map(func(digit rune) rune { return digit - '0' + 'a' }, fmt.Sprintf("%026d", n))
 }
 
-// Copy puts another message in a thread, which says the same as this one, and is unread. It costs much less than Store.
+// Copy puts another message in a thread, which says the same as this one, and is unseen. It costs much less than Store.
 func (w *World) Copy(message, id, thread string, at time.Time) {
 	w.t.Helper()
 	var number int64
 	w.changeThread(thread, func(row rows.Item) {
 		number = lists.Arrived(row) + 1
-		numbers := unread.Of(row).With(number)
+		numbers := unseen.Of(row).With(number)
 		count, err := strconv.ParseInt(row["count"].(*types.AttributeValueMemberN).Value, 10, 64)
 		w.must(err)
 		row["arrived"], row["count"] = rows.Number(number), rows.Number(count+1)
@@ -190,13 +190,13 @@ func (w *World) Remove(key rows.Item) {
 	w.must(err)
 }
 
-// MarkRead marks a message as read.
-func (w *World) MarkRead(message string) {
+// MarkSeen marks a message as seen.
+func (w *World) MarkSeen(message string) {
 	w.t.Helper()
 	w.Change(message, func(of rows.Item) {
 		number := lists.Arrived(of) // which is under the same name as in a thread's row
 		w.changeThread(of["thread"].(*types.AttributeValueMemberS).Value, func(row rows.Item) {
-			unread.Of(row).Without(number, number).Save(row)
+			unseen.Of(row).Without(number, number).Save(row)
 		})
 	})
 }

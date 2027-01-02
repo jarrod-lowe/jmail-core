@@ -131,7 +131,7 @@ type Calls interface {
 	// CreateMessage answers POST /v1/accounts/{acct}/messages.
 	//
 	// For a type whose form has the `finish` `save`, such as a note. Nobody outside the account gets the message, and it is never
-	// unread. `fields` has what was filled in, and nothing for a field that is empty.
+	// unseen. `fields` has what was filled in, and nothing for a field that is empty.
 	//
 	// The account's rules for the event `message.saved` choose the thread, and the one in `wantedThread` is only what the
 	// message asks for. The answer has the thread that it is in. If the thread that it asks for is gone, it is saved in another.
@@ -155,12 +155,12 @@ type Calls interface {
 
 	// ModifyMessages answers POST /v1/accounts/{acct}/messages:modify.
 	//
-	// The thread's other messages stay as they are. The thread is unread if any message that came in to it is, and the reply
+	// The thread's other messages stay as they are. The thread is unseen if any message that came in to it is, and the reply
 	// gives it as it is now. Either all of the change is made or none of it.
 	//
 	// A thread or a message that isn't there, a message that isn't in the thread, and an account that isn't the caller's get
 	// a 404. A 400 names each message that can't be marked, such as `/messages/1`: one that is in the list already, or that
-	// the account sent, as those are always read.
+	// the account sent, as those are always seen.
 	//
 	// For 24 hours, a repeat with the same `Idempotency-Key` changes nothing, and gives the thread as it is then. After an
 	// error in the 500s, or no answer, the change may have been made: send it again with the same key.
@@ -238,7 +238,7 @@ type Calls interface {
 	// threads with messages from that sender are listed, those with the newest such message first. Messages from before core
 	// kept a list for each address aren't there.
 	//
-	// Places, labels, unread and flagged are about the message's thread as it is now. One of the account's own labels that isn't
+	// Places, labels, unseen and flagged are about the message's thread as it is now. One of the account's own labels that isn't
 	// there or is deleted gets a 404, and a place that there isn't a 400.
 	//
 	// If the text has a code, an address or something in double quotes, the words count for more. A phrase in quotes isn't
@@ -268,21 +268,21 @@ type Calls interface {
 	// there are fewer, and `more` is true. Reading on until `more` is false gives each message once, but for those that
 	// come in meanwhile. A thread that isn't there, and an account that isn't the caller's, get a 404.
 	//
-	// Reading a thread doesn't mark it as read.
+	// Reading a thread doesn't mark it as seen.
 	GetThread(ctx context.Context, request GetThreadRequest, caller limits.Limits) (GetThreadReply, error)
 
 	// ModifyThreads answers POST /v1/accounts/{acct}/threads:modify.
 	//
-	// Each thread has at least one of `place`, to move it there, `read`, `putOn`, `takeOff`, `timer`, and `clearTimer` that is
+	// Each thread has at least one of `place`, to move it there, `seen`, `putOn`, `takeOff`, `timer`, and `clearTimer` that is
 	// true. The reply gives each one as it is now, which may not be as asked.
 	//
 	// A thread is in one place at a time. To undo a move, move it back to where it was, which is `from` in its new place's
-	// label, with the `timer` that it had, and with `read` as false if it was unread. A thread that is in the place already stays
+	// label, with the `timer` that it had, and with `seen` as false if it was unseen. A thread that is in the place already stays
 	// there.
 	//
 	// When a thread's place has changed, whoever changed it, the account's rules for the event `thread.moved` run on it once, as
-	// part of the same change. So the reply has what they did. An account's first rules mark a thread read that a person
-	// moves to `archive`. If the change has `read`, no rule marks the thread.
+	// part of the same change. So the reply has what they did. An account's first rules mark a thread seen that a person
+	// moves to `archive`. If the change has `seen`, no rule marks the thread.
 	//
 	// A thread in any place can have a timer, which is a time and some values. Moving a thread to another place clears its timer,
 	// whoever moves it, unless the same change sets one. A new message clears it only if a rule then moves the thread. A rule can
@@ -293,9 +293,9 @@ type Calls interface {
 	// and its timer is gone. They can read its `values`, which mean nothing to core. An account's first rules move the thread to
 	// the place whose ID is the value `next`, if it has one. If no rule moves it, it stays where it is, without a timer.
 	//
-	// A thread is unread if any message that came in to it is. Marking it read marks every message that the client had, as
-	// `arrived` says, and those that came later stay as they are. So the thread stays unread if one of them is. Marking it
-	// unread marks only the last message that came in, and changes nothing if none did. To mark others, use modifyMessages.
+	// A thread is unseen if any message that came in to it is. Marking it seen marks every message that the client had, as
+	// `arrived` says, and those that came later stay as they are. So the thread stays unseen if one of them is. Marking it
+	// unseen marks only the last message that came in, and changes nothing if none did. To mark others, use modifyMessages.
 	//
 	// A thread can have `flagged` and up to 9 of the account's own labels. The deleted ones count, until they are taken off.
 	// Putting on a label that is on already changes nothing, nor does taking off one that isn't. A thread keeps its
@@ -2957,7 +2957,7 @@ type ListThreadsRequest struct {
 	// The ID of the account that the call is for
 	Acct string
 	// Which list: the ID of a place, as startup gives them, or of one of the account's own labels, or `flagged`, `all`
-	// or `unread`. Threads in trash or spam are only in the lists of those two places
+	// or `unseen`. Threads in trash or spam are only in the lists of those two places
 	List string
 	// The `next` of the page before, exactly as it came. Without it, the first page comes, which has the newest
 	Before *string
@@ -3080,8 +3080,8 @@ type GetThreadRequest struct {
 	Acct string
 	// The ID of the thread
 	Thread string
-	// With `auto`, the latest message of the thread and the newest unread ones come with their bodies, up to 5 in all.
-	// With `before` too, the latest isn't there, so only unread ones do. Without `content`, no message does
+	// With `auto`, the latest message of the thread and the newest unseen ones come with their bodies, up to 5 in all.
+	// With `before` too, the latest isn't there, so only unseen ones do. Without `content`, no message does
 	Content *GetThreadContent
 	// The `next` of the page before, exactly as it came. Without it, the first page comes, which has the newest
 	Before *string

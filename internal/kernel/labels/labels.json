@@ -10,5 +10,5 @@
   { "id": "spam", "set": "place", "icon": "spam" },
   { "id": "flagged", "byHand": true, "icon": "flag" },
   { "id": "all" },
-  { "id": "unread", "counted": true }
+  { "id": "unseen", "counted": true }
 ]

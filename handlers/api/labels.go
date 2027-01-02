@@ -38,7 +38,7 @@ func (h *Handler) counted(ctx context.Context, client *dynamodb.Client, account 
 	if err != nil {
 		return api.Label{}, err
 	}
-	label := api.Label{Id: api.LabelId(l.ID), Name: api.LabelText(l.Name), Total: totals.Total, Unread: totals.Unread}
+	label := api.Label{Id: api.LabelId(l.ID), Name: api.LabelText(l.Name), Total: totals.Total, Unseen: totals.Unseen}
 	if !l.Deleted.IsZero() {
 		label.Deleted = &l.Deleted
 	}

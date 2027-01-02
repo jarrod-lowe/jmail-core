@@ -163,7 +163,7 @@ func Update(tx *commit.Tx, account, thread string, before, after rows.Item) erro
 		key := rows.ThreadInList(account, list, thread, at)
 		tx.DeleteUnread(text(key[rows.PK]), text(key[rows.SK]))
 		add(tx, account, list, at, map[string]int64{
-			"total": -1, "unread": -unread(before), "fingerprint": -Fingerprint(thread, rev.Value),
+			"total": -1, "unseen": -unseen(before), "fingerprint": -Fingerprint(thread, rev.Value),
 		})
 	}
 	for _, list := range of(after) {
@@ -173,7 +173,7 @@ func Update(tx *commit.Tx, account, thread string, before, after rows.Item) erro
 		}
 		tx.PutUnread(rows.ThreadInList(account, list, thread, at)) // it is as the thread's row says
 		add(tx, account, list, at, map[string]int64{
-			"total": 1, "unread": unread(after), "fingerprint": Fingerprint(thread, tx.Rev()),
+			"total": 1, "unseen": unseen(after), "fingerprint": Fingerprint(thread, tx.Rev()),
 		})
 	}
 	was, is := dueOf(account, thread, before), dueOf(account, thread, after)
@@ -204,8 +204,8 @@ func of(thread rows.Item) []string {
 		return []string{place}
 	}
 	lists := append(slices.Collect(maps.Keys(on)), labels.All)
-	if unread(thread) == 1 {
-		lists = append(lists, labels.Unread)
+	if unseen(thread) == 1 {
+		lists = append(lists, labels.Unseen)
 	}
 	slices.Sort(lists)
 	return lists
@@ -226,9 +226,9 @@ func Fingerprint(thread, rev string) int64 {
 	return int64(binary.BigEndian.Uint64(hash[:8])) //nolint:gosec // the sum wraps, as it should
 }
 
-// unread is 1 for an unread thread, to be counted.
-func unread(thread rows.Item) int64 {
-	if v, ok := thread["unread"].(*types.AttributeValueMemberBOOL); ok && v.Value {
+// unseen is 1 for an unseen thread, to be counted. A row that doesn't say whether it is seen counts as seen.
+func unseen(thread rows.Item) int64 {
+	if v, ok := thread["seen"].(*types.AttributeValueMemberBOOL); ok && !v.Value {
 		return 1
 	}
 	return 0

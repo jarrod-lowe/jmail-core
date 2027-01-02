@@ -42,10 +42,10 @@ func arrivesFrom(t *testing.T, from, verified, own, answers string, at time.Time
 	return storedAt(t, smoke.Core(t).CommitMessage(request))
 }
 
-// isPlaced checks where a thread is, who put it there, and from where. Marking it unread changes nothing, and gives that.
+// isPlaced checks where a thread is, who put it there, and from where. Marking it unseen changes nothing, and gives that.
 func isPlaced(t *testing.T, thread, place, by, from string) {
 	t.Helper()
-	reply := modifyThreads(t, madeup.Account, rand.Text(), map[string]any{"id": thread, "read": false})
+	reply := modifyThreads(t, madeup.Account, rand.Text(), map[string]any{"id": thread, "seen": false})
 	var got modifiedThreads
 	reply.JSON(&got)
 	if reply.Status != http.StatusOK || len(got.Threads) != 1 || got.Threads[0].Thread == nil {
@@ -119,13 +119,13 @@ func TestCoreRulesKeepOnlyMoreOfTheSameInSpam(t *testing.T) {
 	}
 }
 
-// The other half: a move that crosses mail doesn't hide it, even if that has an earlier time than what was seen.
+// The other half: a move that crosses mail doesn't hide it, even if that has an earlier time than what the person knew of.
 func TestCoreRulesRunForWhatAMoveCrosses(t *testing.T) {
 	beMember(t)
 	beType(t)
 	for _, c := range []struct {
 		to        string
-		late      time.Duration // when the mail that wasn't seen came, after the one that was
+		late      time.Duration // when the mail that the person missed came, after the one that they knew of
 		automatic bool
 		in, by    string
 		from      string
@@ -137,27 +137,27 @@ func TestCoreRulesRunForWhatAMoveCrosses(t *testing.T) {
 	} {
 		prefix, sent := "made-up-"+rand.Text(), time.Now().UTC()
 		first := arrives(t, prefix+"-1", "", sent, map[string]any{"suspect": false})
-		seen := arrivedOf(t, first.ThreadID)
-		if seen != 1 {
-			t.Errorf("the thread's number is %d, not 1", seen)
+		known := arrivedOf(t, first.ThreadID)
+		if known != 1 {
+			t.Errorf("the thread's number is %d, not 1", known)
 		}
-		read := map[string]any{"id": first.ThreadID, "read": true, "arrived": seen}
-		isNow(t, modifyThreads(t, madeup.Account, rand.Text(), read), false)
+		seen := map[string]any{"id": first.ThreadID, "seen": true, "arrived": known}
+		isNow(t, modifyThreads(t, madeup.Account, rand.Text(), seen), false)
 
 		next := arrives(t, prefix+"-2", prefix+"-1", sent.Add(c.late), map[string]any{"suspect": false, "automatic": c.automatic})
 		if next.ThreadID != first.ThreadID {
 			t.Fatal("the answer is in another thread")
 		}
-		// The new mail makes the thread unread, whatever its time. Reading again what was seen doesn't change that.
-		isNow(t, modifyThreads(t, madeup.Account, rand.Text(), read), true)
+		// The new mail makes the thread unseen, whatever its time. Marking what they knew of as seen again doesn't change that.
+		isNow(t, modifyThreads(t, madeup.Account, rand.Text(), seen), true)
 
-		trash := modifyThreads(t, madeup.Account, rand.Text(), map[string]any{"id": first.ThreadID, "place": "trash", "arrived": seen})
+		trash := modifyThreads(t, madeup.Account, rand.Text(), map[string]any{"id": first.ThreadID, "place": "trash", "arrived": known})
 		var got modifiedThreads
 		trash.JSON(&got)
 		if trash.Status != http.StatusOK || len(got.Threads) != 1 || got.Threads[0].Problem != "conflict" {
 			t.Errorf("to trash: the status is %d, or it isn't refused", trash.Status)
 		}
-		isNow(t, modifyThreads(t, madeup.Account, rand.Text(), map[string]any{"id": first.ThreadID, "place": c.to, "arrived": seen}), true)
+		isNow(t, modifyThreads(t, madeup.Account, rand.Text(), map[string]any{"id": first.ThreadID, "place": c.to, "arrived": known}), true)
 		isPlaced(t, first.ThreadID, c.in, c.by, c.from)
 		if now := arrivedOf(t, first.ThreadID); now != 2 {
 			t.Errorf("the thread's number is %d, not 2", now)

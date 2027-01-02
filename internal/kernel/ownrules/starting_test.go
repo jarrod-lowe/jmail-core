@@ -26,7 +26,7 @@ var stepsOfEachRev = map[string][]string{
 	"where-you-wrote-it":  {"8045a99fefe12cd9"},
 	"new-thread-of-yours": {"d9297f6e2fe72588"},
 	"its-time":            {"a30edb541c9beacd", "9dd63438a18d5e62"},
-	"archived-is-read":    {"55325701639afc5a"},
+	"archived-is-seen":    {"be3ccdde0e8024cf"},
 }
 
 func TestOtherStepsHaveAnotherRev(t *testing.T) {

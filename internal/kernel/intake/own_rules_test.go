@@ -254,8 +254,8 @@ func TestRulesThatDisagree(t *testing.T) {
 // A message goes by a rule as it was before a change, or as it is after it, and never by some of each.
 func TestARuleThatChangesWhileMessagesArrive(t *testing.T) {
 	w := newWorld(t)
-	either := func(place string, read bool) []ownrules.Step {
-		return forMailFrom("ana", moves(place), ownrules.Step{Do: "setMessage", Args: map[string]any{"message": ref("trigger.message"), "read": read}})
+	either := func(place string, seen bool) []ownrules.Step {
+		return forMailFrom("ana", moves(place), ownrules.Step{Do: "setMessage", Args: map[string]any{"message": ref("trigger.message"), "seen": seen}})
 	}
 	w.aboveAnswers("mine", "ana", moves("archive"), either("archive", true)[4])
 	changed := make(chan error, 1)
@@ -278,7 +278,7 @@ func TestARuleThatChangesWhileMessagesArrive(t *testing.T) {
 		if (on["archive"] == nil) == (on["desk"] == nil) {
 			t.Fatalf("message %d is in %v", n, on)
 		}
-		w.isRead(got, on["archive"] != nil, on["archive"] != nil)
+		w.isSeen(got, on["archive"] != nil, on["archive"] != nil)
 	}
 	w.must(<-changed)
 }

@@ -43,7 +43,7 @@ type savedNote struct {
 	Thread    struct {
 		ID, Rev, Preview string
 		Count            int
-		Unread           bool
+		Seen             bool
 	}
 }
 
@@ -94,14 +94,14 @@ func TestCoreCreateMessage(t *testing.T) {
 	var read struct {
 		Messages []struct {
 			ID, Type string
-			Read     bool
+			Seen     bool
 			Content  struct{ Body struct{ Text string } }
 		}
 	}
 	getThread(t, madeup.Account, mail.ThreadID).JSON(&read)
 	found := 0
 	for _, m := range read.Messages {
-		if m.ID == in.MessageID && m.Type == madeuptype.Note && m.Read && m.Content.Body.Text == text {
+		if m.ID == in.MessageID && m.Type == madeuptype.Note && m.Seen && m.Content.Body.Text == text {
 			found++
 		}
 	}
@@ -110,8 +110,8 @@ func TestCoreCreateMessage(t *testing.T) {
 	}
 
 	alone := saves(t, "a note in no thread", aNote(madeup.Account, rand.Text(), "", text))
-	if alone.Thread.ID == mail.ThreadID || alone.Thread.Count != 1 || alone.Thread.Preview != text || alone.Thread.Unread {
-		t.Error("a note in no thread isn't in one of its own that shows it, or is unread")
+	if alone.Thread.ID == mail.ThreadID || alone.Thread.Count != 1 || alone.Thread.Preview != text || !alone.Thread.Seen {
+		t.Error("a note in no thread isn't in one of its own that shows it, or is unseen")
 	}
 }
 
