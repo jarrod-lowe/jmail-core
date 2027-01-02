@@ -50,7 +50,16 @@ func manifestRules(m Manifest) error {
 			return broken("/words/en/"+name, "required, as the type has variables")
 		}
 	}
-	placeholders := Phrases()
+	ofForm, optional, err := formRules(m)
+	if err != nil {
+		return err
+	}
+	for _, name := range ofForm {
+		if _, ok := m.Words["en"][name]; !ok {
+			return broken("/words/en/"+name, "required, as the type has a form")
+		}
+	}
+	placeholders, known := Phrases(), slices.Concat([]string{PhraseName, PhraseCount}, ofVariables, ofForm, optional)
 	for _, language := range slices.Sorted(maps.Keys(m.Words)) {
 		path := "/words/" + language
 		tag, err := checkLanguage(path, language)
@@ -59,15 +68,14 @@ func manifestRules(m Manifest) error {
 		}
 		phrases := m.Words[language]
 		for _, name := range slices.Sorted(maps.Keys(phrases)) {
-			isOfVariables := slices.Contains(ofVariables, name)
-			if !isOfVariables && name != PhraseName && name != PhraseCount {
-				return broken(path, "only name, count, and about and the phrases of the type's variables if it has any")
+			if !slices.Contains(known, name) {
+				return broken(path, "only name, count, and the phrases of the variables and the form that the type has")
 			}
 			if err := checkPhrase(path+"/"+name, tag, phrases[name], placeholders[name]); err != nil {
 				return err
 			}
 			// Core gives rule editors these as they are, and not as ICU MessageFormat.
-			isAsIs := isOfVariables || name == PhraseName && len(ofVariables) > 0
+			isAsIs := slices.Contains(ofVariables, name) || name == PhraseName && len(ofVariables) > 0
 			if isAsIs && (strings.ContainsAny(phrases[name], "{}") || strings.Contains(phrases[name], "''")) {
 				return broken(path+"/"+name, "no {, } or double apostrophe")
 			}

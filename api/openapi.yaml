@@ -1277,7 +1277,7 @@ components:
         accounts:
           type: array
           items: { $ref: "#/components/schemas/Account" }
-          examples: [[{ id: madeup1, name: Made up, language: en, timeZone: Pacific/Auckland, dayStartsAt: 7, liveChannel: /madeup-live/changes/madeup1, counts: [{ list: inbox, total: 0, unread: 0 }], totals: { inbox: { total: 0, unread: 0 } }, inbox: { threads: [], more: false }, labels: [{ id: lb_mfrggzdfmztwq2lknnwg23tpob, name: Travel }] }]]
+          examples: [[{ id: madeup1, name: Made up, language: en, timeZone: Pacific/Auckland, dayStartsAt: 7, liveChannel: /madeup-live/changes/madeup1, counts: [{ list: inbox, total: 0, unread: 0 }], totals: { inbox: { total: 0, unread: 0 } }, inbox: { threads: [], more: false }, labels: [{ id: lb_mfrggzdfmztwq2lknnwg23tpob, name: Travel }], types: [{ type: madeup, create: false, why: notYet }] }]]
         places:
           type: array
           description: Every place that a thread can be in, which are the same for each account, in their `order`
@@ -1385,6 +1385,87 @@ components:
           description: The kinds of address that its messages have. A type with none has no such field
           items: { type: string, pattern: "^[a-z][a-zA-Z0-9]{0,31}$" }
           examples: [[madeup]]
+        compose: { $ref: "#/components/schemas/Form" }
+    Form:
+      type: object
+      description: |
+        The form for creating a message of the type. It is left out for a type that nobody can create. All its words are in the
+        words: the type's `create` starts a message, and its `finish` saves or sends it
+      required: [finish, attachments, fields, addressFormats]
+      properties:
+        finish:
+          type: string
+          description: |
+            What finishing it does. With `save` core saves it, and nobody outside the account gets it. With `send` the type
+            sends it. There may be new ones, and then don't offer to create one
+          pattern: "^[a-z][a-zA-Z0-9]*$"
+          examples: [save]
+        attachments: { type: boolean, description: Whether it can have files, examples: [false] }
+        fields:
+          type: array
+          description: What a person fills in, in the order to show them. One of them is `text`
+          items: { $ref: "#/components/schemas/FormField" }
+          examples: [[{ field: text, kind: text, required: true, maxLength: 10000, formats: [text/plain] }]]
+        addressFormats:
+          type: object
+          description: |
+            What each kind of address in the fields looks like, by kind: a format of JSON Schema, such as `idn-email` or `uri`. For
+            one that you don't know, take any text. The kind's name is the type's phrase `addressKind.<kind>`
+          additionalProperties: { $ref: "#/components/schemas/AddressFormat" }
+          examples: [{ madeup: "idn-email" }]
+    AddressFormat:
+      type: string
+      description: A format of JSON Schema. There may be any
+      maxLength: 32
+      pattern: "^[a-z][a-z0-9-]{0,31}$"
+      examples: ["idn-email"]
+    FormField:
+      type: object
+      description: |
+        One thing that a person fills in. Its name is the type's phrase `field.<field>`, or else core's own one of that name
+      required: [field, kind, required]
+      properties:
+        field:
+          type: string
+          description: What it is, such as `to`, `cc`, `bcc`, `subject` or `text`. There may be new ones, to show by their `kind`
+          pattern: "^[a-z][a-zA-Z0-9]*$"
+          examples: [text]
+        kind:
+          type: string
+          description: |
+            What to show: a `line`, a longer `text`, or a list of `addresses`. There may be new ones. If a field that you can't
+            show is `required`, don't offer to create one
+          pattern: "^[a-z][a-zA-Z0-9]*$"
+          examples: [text]
+        required: { type: boolean, description: Whether it has to be filled in, examples: [true] }
+        maxLength: { type: integer, format: int64, description: 'The most characters. Always there for a line and a text', minimum: 1, examples: [10000] }
+        formats:
+          type: array
+          description: |
+            The media types that the text can have, the one that the type likes best first. It is always there for a text, with
+            `text/plain` among them
+          items: { type: string, pattern: "^[a-z]+/[a-z0-9.+-]+$" }
+          examples: [[text/plain]]
+        addressKinds:
+          type: array
+          description: The kinds of address to take. Always there for addresses
+          items: { type: string, pattern: "^[a-z][a-zA-Z0-9]{0,31}$" }
+          examples: [[madeup]]
+        maxItems: { type: integer, format: int64, description: 'The most addresses. Always there for addresses', minimum: 1, examples: [50] }
+    AccountType:
+      type: object
+      description: Whether a message of a type can be created in an account
+      required: [type, create]
+      properties:
+        type: { type: string, description: 'Its name, as in `types` of startup', pattern: "^[a-z][a-zA-Z0-9]{0,31}$", examples: [madeup] }
+        create: { type: boolean, description: Whether it can, examples: [false] }
+        why:
+          type: string
+          description: |
+            A code for why not, such as `notYet`, which core can't do yet. Core's phrase `why.<code>` says it. There may be new ones.
+            It is left out if `create` is true
+          pattern: "^[a-z][a-zA-Z0-9]*$"
+          examples: [notYet]
     WordsVersion:
       type: object
       description: What a client needs to know of the words before it asks for them
@@ -1418,14 +1499,15 @@ components:
           type: object
           description: |
             Core's own phrases. The name of each says what it is for: `label.inbox` is the list `inbox`, and `error.notFound`
-            is the kind of error `notFound`
+            is the kind of error `notFound`. `field.subject` is the field `subject` of a form, and `why.notYet` is why a type
+            can't be created
           additionalProperties: { $ref: "#/components/schemas/ClientPhrase" }
           examples: [{ label.inbox: Sweep }]
         types:
           type: object
           description: |
             The phrases of each type, by its name. `name` is what the type is called, and `count` is how many messages there
-            are, with the plural `count`
+            are, with the plural `count`. Those of a form are described with `compose` in startup
           additionalProperties: { $ref: "#/components/schemas/TypeWords" }
           examples: [{ madeup: { name: Made up, count: "{count, plural, one {# made-up message} other {# made-up messages}}" } }]
     TypeWords:
@@ -1442,7 +1524,7 @@ components:
     Account:
       type: object
       description: An account that the caller is a member of
-      required: [id, name, language, timeZone, dayStartsAt, counts, totals, inbox, labels, liveChannel]
+      required: [id, name, language, timeZone, dayStartsAt, counts, totals, inbox, labels, liveChannel, types]
       properties:
         id: { type: string, pattern: "^[a-z0-9]{1,64}$", examples: [madeup1] }
         # Accepted: a person wrote it.
@@ -1490,6 +1572,11 @@ components:
             getClient gives as `live`. Use it as it is, and take it from each new startup, as it can change
           pattern: "^/[A-Za-z0-9/-]+$"
           examples: [/madeup-live/changes/madeup1]
+        types:
+          type: array
+          description: The types that have a form, with `compose` in `types` of startup, and whether one can be created here
+          items: { $ref: "#/components/schemas/AccountType" }
+          examples: [[{ type: madeup, create: false, why: notYet }]]
     LabelId:
       type: string
       description: The label's ID, which never changes
@@ -2971,7 +3058,7 @@ components:
           pattern: "^[a-z0-9]{1,64}$"
           examples: [madeup1]
     # The manifest and all that is in it are as in contract/schemas/v1/manifest.json, and a test compares the two. rdk can't
-    # check the names in words, nor that en is there and complete, so core's code does.
+    # check the names in words and in addressFormats, nor that en is there and complete, so core's code does.
     Manifest:
       type: object
       description: What a type of message says about itself. At most 256,000 bytes
@@ -3013,6 +3100,7 @@ components:
           maxItems: 20
           items: { $ref: "#/components/schemas/Variable" }
           examples: [[{ key: mood, kind: choice, values: [calm] }]]
+        compose: { $ref: "#/components/schemas/Compose" }
         words:
           type: object
           description: |
@@ -3020,6 +3108,76 @@ components:
             region. `en` has to be there, with every phrase. Another language may leave some out.
           additionalProperties: { $ref: "#/components/schemas/Phrases" }
           examples: [{ en: { name: Made up, count: "{count, plural, one {# made-up message} other {# made-up messages}}" } }]
+    Compose:
+      type: object
+      description: |
+        That a person can create a message of the type, and what the form for it has. Left out for a type that can't be created
+      additionalProperties: false
+      required: [finish, fields]
+      properties:
+        finish:
+          type: string
+          description: |
+            What finishing it does: core saves it, or the type sends it. Nobody outside the account gets one that is saved
+          enum: [save, send]
+          examples: [save]
+        attachments: { type: boolean, description: Whether it can have files. Left out means no, examples: [false] }
+        fields:
+          type: array
+          description: What a person fills in, in order. No two have the same `field`, and `text` is always there
+          maxItems: 20
+          items: { $ref: "#/components/schemas/ComposeField" }
+          examples: [[{ field: text, kind: text, required: true, formats: [text/plain] }]]
+        addressFormats:
+          type: object
+          description: |
+            What each kind of address in the fields looks like, by kind: a format of JSON Schema, such as `idn-email` or `uri`
+          maxProperties: 20
+          additionalProperties: { $ref: "#/components/schemas/AddressFormat" }
+          examples: [{ madeup: "idn-email" }]
+    ComposeField:
+      type: object
+      description: One thing that a person fills in
+      additionalProperties: false
+      required: [field, kind]
+      properties:
+        field: { type: string, description: What it is to core, enum: [to, cc, bcc, subject, text], examples: [text] }
+        kind:
+          type: string
+          description: |
+            What a person fills in: one line, a longer text, or a list of addresses. Each field has one kind that fits
+          enum: [line, text, addresses]
+          examples: [text]
+        required: { type: boolean, description: Whether it has to be filled in. Left out means no, examples: [true] }
+        maxLength:
+          type: integer
+          format: int64
+          description: |
+            The most characters, for a line or a text. Left out means as many as core takes: 1,000 for a line, and 50,000 for
+            a text
+          minimum: 1
+          maximum: 50000
+          examples: [10000]
+        formats:
+          type: array
+          description: |
+            The media types that a text can have, the one that the type likes best first. `text/plain` is always there
+          maxItems: 20
+          items: { type: string, enum: [text/plain, text/html] }
+          examples: [[text/plain]]
+        addressKinds:
+          type: array
+          description: The kinds of address that it takes, which are among the type's
+          maxItems: 20
+          items: { type: string, maxLength: 32, pattern: "^[a-z][a-zA-Z0-9]{0,31}$" }
+          examples: [[madeup]]
+        maxItems:
+          type: integer
+          format: int64
+          description: The most addresses. Left out means as many as core takes, which is 1,000
+          minimum: 1
+          maximum: 1000
+          examples: [50]
     Variable:
       type: object
       description: A value that a message of the type can have
@@ -3045,7 +3203,9 @@ components:
         A type's words in one language. Each type has `name`, which is what it is called, and `count`, which is how many messages
         there are, with the plural `count`. One with `variables` also has `about`, a sentence on them, and for each of them
         `variable.<key>`, its name, `about.variable.<key>`, a sentence on it, and `variable.<key>.<value>`, the name of each value
-        of a choice. Any other is refused
+        of a choice. One with `compose` also has `create`, which starts a message, `finish`, which saves or sends it, and
+        `addressKind.<kind>`, the name of each kind of address in its fields. It may have `field.<field>`, its own name for a field.
+        Any other is refused
       additionalProperties: { $ref: "#/components/schemas/Phrase" }
       examples: [{ name: Made up, count: "{count, plural, one {# made-up message} other {# made-up messages}}" }]
     # Accepted: a person wrote it.

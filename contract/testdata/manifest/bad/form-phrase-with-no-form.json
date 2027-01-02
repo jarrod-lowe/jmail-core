@@ -1,0 +1,16 @@
+{
+  "type": "sampleNote",
+  "contractVersion": 1,
+  "icon": "message",
+  "tone": "private",
+  "audience": "account",
+  "summarise": false,
+  "words": {
+    "en": {
+      "name": "Sample note",
+      "count": "{count, plural, one {# sample note} other {# sample notes}}",
+      "create": "Write a sample note",
+      "finish": "Save sample note"
+    }
+  }
+}

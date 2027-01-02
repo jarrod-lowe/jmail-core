@@ -159,16 +159,22 @@ their names:
 { "types": [{ "type": "email", "icon": "envelope", "tone": "plain", "audience": "participants", "addressKinds": ["email"] }] }
 ```
 
-**Later, it also says for each account what it can do with them.** That comes with the manifest's
-[`compose`](TYPE-CONTRACT.md#fields-that-come-later), as until then no type can be created:
+**A type that a user can create also has its form,** [`compose`](TYPE-CONTRACT.md#a-form-to-create-one), and each account says
+whether it can create one (11.8):
 
 ```json
-{ "accounts": [{ "id": "…", "types": { "email": { "create": false, "why": "noAddress" } } }] }
+{ "types": [{ "type": "email", "…": "…", "compose": { "finish": "send", "attachments": true, "fields": ["…"], "addressFormats": { "email": "email" } } }],
+  "accounts": [{ "id": "…", "types": [{ "type": "email", "create": false, "why": "notYet" }] }] }
 ```
 
+- **The form has every limit,** as core puts in its own where the manifest has none. `attachments` and each `required` are always
+  there too. So a client needs to know none of them.
+- **`types` of an account has only those with a form.** It is a list, which supersedes the object that was here.
+
 - `addressKinds` is left out for a type with no addresses.
-- `create` is true if the type has `compose` and, when it sends, the account holds an address of one of
-  its `addressKinds`. `why` is a code.
+- **`create` is true if the type saves.** If it sends, it is false, with the `why` `notYet`, until core can send (12.4). From
+  then on it is true if the account holds an address of one of the type's `addressKinds`, and otherwise false with `noAddress`.
+- **`why` is a code,** and core has the phrase `why.<code>`. There may be new ones.
 - A thread gives how many messages of each type it holds, as `types`, so a list can say "Email" or
   "Note" without fetching messages. It is a list, with a `type` and a `count` in each.
 - A message whose type isn't in the list still has its common fields, and counts as private.
@@ -207,12 +213,13 @@ Core keeps the values and never reads them, so an app can add a setting with no 
 
 ```json
 { "lang": "mi", "version": "…",
-  "core": { "error.overQuota": "…", "label.inbox": "…", "rule.dayComes": "…", "why.noAddress": "…" },
+  "core": { "error.overQuota": "…", "label.inbox": "…", "field.to": "…", "why.notYet": "…" },
   "types": { "email": { "name": "…", "finish": "…" } } }
 ```
 
 So far core's own are `error.` and each [kind of error](#errors), `label.` and each list that `GET /threads` takes, and
-`tab.` and each tab that startup gives a place.
+`tab.` and each tab that startup gives a place. Also `field.` and each [field of a form](TYPE-CONTRACT.md#a-form-to-create-one),
+which a type can have its own phrase for, and `why.` and each code for why [a type can't be created](#message-types).
 
 - **`lang` is any tag of BCP 47,** and has to be there. The reply repeats it as it was written. Capital letters make no
   difference. A language that there are no words in gives English, and isn't an error. What isn't a tag is a 400.

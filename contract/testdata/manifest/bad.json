@@ -61,19 +61,19 @@
   },
   "unknown-field": {
     "path": "",
-    "rule": "additionalProperties false: only addressKinds, audience, contractVersion, detailSchema, icon, summarise, tone, type, variables, words"
+    "rule": "additionalProperties false: only addressKinds, audience, compose, contractVersion, detailSchema, icon, summarise, tone, type, variables, words"
   },
   "field-of-a-later-step": {
     "path": "",
-    "rule": "additionalProperties false: only addressKinds, audience, contractVersion, detailSchema, icon, summarise, tone, type, variables, words"
+    "rule": "additionalProperties false: only addressKinds, audience, compose, contractVersion, detailSchema, icon, summarise, tone, type, variables, words"
   },
   "unknown-phrase": {
     "path": "/words/en",
-    "rule": "propertyNames pattern ^(name|count|about|(about\\.)?variable\\.[a-z][a-zA-Z0-9]{0,39}|variable\\.[a-z][a-zA-Z0-9]{0,39}\\.[a-z][a-zA-Z0-9]{0,39})$"
+    "rule": "propertyNames pattern ^(name|count|about|create|finish|field\\.(to|cc|bcc|subject|text)|addressKind\\.[a-z][a-zA-Z0-9]{0,31}|(about\\.)?variable\\.[a-z][a-zA-Z0-9]{0,39}|variable\\.[a-z][a-zA-Z0-9]{0,39}\\.[a-z][a-zA-Z0-9]{0,39})$"
   },
   "unknown-phrase-other-language": {
     "path": "/words/mi",
-    "rule": "propertyNames pattern ^(name|count|about|(about\\.)?variable\\.[a-z][a-zA-Z0-9]{0,39}|variable\\.[a-z][a-zA-Z0-9]{0,39}\\.[a-z][a-zA-Z0-9]{0,39})$"
+    "rule": "propertyNames pattern ^(name|count|about|create|finish|field\\.(to|cc|bcc|subject|text)|addressKind\\.[a-z][a-zA-Z0-9]{0,31}|(about\\.)?variable\\.[a-z][a-zA-Z0-9]{0,39}|variable\\.[a-z][a-zA-Z0-9]{0,39}\\.[a-z][a-zA-Z0-9]{0,39})$"
   },
   "no-en": {
     "path": "/words",
@@ -314,12 +314,12 @@
   },
   "phrase-of-no-variable": {
     "path": "/words/en",
-    "rule": "only name, count, and about and the phrases of the type's variables if it has any",
+    "rule": "only name, count, and the phrases of the variables and the form that the type has",
     "beyondSchema": true
   },
   "about-with-no-variables": {
     "path": "/words/en",
-    "rule": "only name, count, and about and the phrases of the type's variables if it has any",
+    "rule": "only name, count, and the phrases of the variables and the form that the type has",
     "beyondSchema": true
   },
   "variable-placeholder": {
@@ -330,6 +330,189 @@
   "variable-quoted": {
     "path": "/words/en/variable.topic",
     "rule": "no {, } or double apostrophe",
+    "beyondSchema": true
+  },
+  "form-no-finish": {
+    "path": "/compose",
+    "rule": "required finish"
+  },
+  "form-no-fields": {
+    "path": "/compose",
+    "rule": "required fields"
+  },
+  "form-finish": {
+    "path": "/compose/finish",
+    "rule": "enum save, send"
+  },
+  "form-attachments-text": {
+    "path": "/compose/attachments",
+    "rule": "type boolean"
+  },
+  "form-unknown-field": {
+    "path": "/compose",
+    "rule": "additionalProperties false: only addressFormats, attachments, fields, finish"
+  },
+  "form-field-unknown": {
+    "path": "/compose/fields/0/field",
+    "rule": "enum to, cc, bcc, subject, text"
+  },
+  "form-field-no-kind": {
+    "path": "/compose/fields/0",
+    "rule": "required kind"
+  },
+  "form-field-kind-unknown": {
+    "path": "/compose/fields/0/kind",
+    "rule": "enum line, text, addresses"
+  },
+  "form-field-setting-unknown": {
+    "path": "/compose/fields/0",
+    "rule": "additionalProperties false: only addressKinds, field, formats, kind, maxItems, maxLength, required"
+  },
+  "form-format-unknown": {
+    "path": "/compose/fields/0/formats/1",
+    "rule": "enum text/plain, text/html"
+  },
+  "form-max-length-0": {
+    "path": "/compose/fields/0/maxLength",
+    "rule": "minimum 1"
+  },
+  "form-address-format": {
+    "path": "/compose/addressFormats/sample",
+    "rule": "pattern ^[a-z][a-z0-9-]{0,31}$"
+  },
+  "form-private-sends": {
+    "path": "/compose/finish",
+    "rule": "save, as only the account sees a message of the type",
+    "beyondSchema": true
+  },
+  "form-no-text": {
+    "path": "/compose/fields",
+    "rule": "text among them",
+    "beyondSchema": true
+  },
+  "form-sends-to-nobody": {
+    "path": "/compose/fields",
+    "rule": "to among them, as the type sends",
+    "beyondSchema": true
+  },
+  "form-field-twice": {
+    "path": "/compose/fields/2/field",
+    "rule": "another field than those before it",
+    "beyondSchema": true
+  },
+  "form-field-kind": {
+    "path": "/compose/fields/3/kind",
+    "rule": "a kind that fits: addresses for to, cc and bcc, line for subject, and text for text",
+    "beyondSchema": true
+  },
+  "form-line-with-formats": {
+    "path": "/compose/fields/3",
+    "rule": "no setting for another kind: addressKinds and maxItems are for addresses, maxLength for line and text, and formats for text",
+    "beyondSchema": true
+  },
+  "form-line-with-address-kinds": {
+    "path": "/compose/fields/3",
+    "rule": "no setting for another kind: addressKinds and maxItems are for addresses, maxLength for line and text, and formats for text",
+    "beyondSchema": true
+  },
+  "form-text-with-max-items": {
+    "path": "/compose/fields/4",
+    "rule": "no setting for another kind: addressKinds and maxItems are for addresses, maxLength for line and text, and formats for text",
+    "beyondSchema": true
+  },
+  "form-addresses-with-max-length": {
+    "path": "/compose/fields/0",
+    "rule": "no setting for another kind: addressKinds and maxItems are for addresses, maxLength for line and text, and formats for text",
+    "beyondSchema": true
+  },
+  "form-line-too-long": {
+    "path": "/compose/fields/3/maxLength",
+    "rule": "at most 1000 for a line",
+    "beyondSchema": true
+  },
+  "form-saves-with-addresses": {
+    "path": "/compose/fields/1/field",
+    "rule": "only for a type that sends",
+    "beyondSchema": true
+  },
+  "form-no-plain-text": {
+    "path": "/compose/fields/4/formats",
+    "rule": "text/plain among them",
+    "beyondSchema": true
+  },
+  "form-text-no-formats": {
+    "path": "/compose/fields/4/formats",
+    "rule": "text/plain among them",
+    "beyondSchema": true
+  },
+  "form-format-twice": {
+    "path": "/compose/fields/4/formats/1",
+    "rule": "another format than those before it",
+    "beyondSchema": true
+  },
+  "form-saves-html": {
+    "path": "/compose/fields/0/formats/1",
+    "rule": "only text/plain for a type that saves",
+    "beyondSchema": true
+  },
+  "form-no-address-kinds": {
+    "path": "/compose/fields/1/addressKinds",
+    "rule": "at least one",
+    "beyondSchema": true
+  },
+  "form-address-kind-not-the-types": {
+    "path": "/compose/fields/0/addressKinds/1",
+    "rule": "one of the type's addressKinds",
+    "beyondSchema": true
+  },
+  "form-address-kind-twice": {
+    "path": "/compose/fields/1/addressKinds/1",
+    "rule": "another kind than those before it",
+    "beyondSchema": true
+  },
+  "form-address-kind-no-format": {
+    "path": "/compose/addressFormats",
+    "rule": "a format for each kind of address in the fields, and for no other",
+    "beyondSchema": true
+  },
+  "form-address-format-not-used": {
+    "path": "/compose/addressFormats",
+    "rule": "a format for each kind of address in the fields, and for no other",
+    "beyondSchema": true
+  },
+  "form-no-create": {
+    "path": "/words/en/create",
+    "rule": "required, as the type has a form",
+    "beyondSchema": true
+  },
+  "form-no-finish-phrase": {
+    "path": "/words/en/finish",
+    "rule": "required, as the type has a form",
+    "beyondSchema": true
+  },
+  "form-no-address-kind-name": {
+    "path": "/words/en/addressKind.sample",
+    "rule": "required, as the type has a form",
+    "beyondSchema": true
+  },
+  "form-phrase-of-no-field": {
+    "path": "/words/en",
+    "rule": "only name, count, and the phrases of the variables and the form that the type has",
+    "beyondSchema": true
+  },
+  "form-phrase-of-no-address-kind": {
+    "path": "/words/en",
+    "rule": "only name, count, and the phrases of the variables and the form that the type has",
+    "beyondSchema": true
+  },
+  "form-phrase-with-no-form": {
+    "path": "/words/en",
+    "rule": "only name, count, and the phrases of the variables and the form that the type has",
+    "beyondSchema": true
+  },
+  "form-phrase-placeholder": {
+    "path": "/words/en/create",
+    "rule": "placeholders none",
     "beyondSchema": true
   }
 }

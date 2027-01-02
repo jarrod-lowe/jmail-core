@@ -1,0 +1,72 @@
+{
+  "type": "sample",
+  "contractVersion": 1,
+  "icon": "envelope",
+  "tone": "plain",
+  "audience": "participants",
+  "addressKinds": [
+    "sample",
+    "otherSample"
+  ],
+  "summarise": false,
+  "compose": {
+    "finish": "send",
+    "attachments": true,
+    "fields": [
+      {
+        "field": "to",
+        "kind": "addresses",
+        "required": true,
+        "maxItems": 50,
+        "addressKinds": [
+          "sample",
+          "otherSample"
+        ]
+      },
+      {
+        "field": "cc",
+        "kind": "addresses"
+      },
+      {
+        "field": "bcc",
+        "kind": "addresses",
+        "addressKinds": [
+          "sample"
+        ]
+      },
+      {
+        "field": "subject",
+        "kind": "line",
+        "maxLength": 200
+      },
+      {
+        "field": "text",
+        "kind": "text",
+        "maxLength": 20000,
+        "formats": [
+          "text/html",
+          "text/plain"
+        ]
+      }
+    ],
+    "addressFormats": {
+      "sample": "email",
+      "otherSample": "uri"
+    }
+  },
+  "words": {
+    "en": {
+      "name": "Sample",
+      "count": "{count, plural, one {# sample} other {# samples}}",
+      "create": "Write a sample",
+      "finish": "Send sample",
+      "field.text": "What you want to say",
+      "addressKind.sample": "Sample address",
+      "addressKind.otherSample": "Other address"
+    },
+    "mi": {
+      "create": "Tuhia he tauira",
+      "addressKind.sample": "Wāhitau"
+    }
+  }
+}

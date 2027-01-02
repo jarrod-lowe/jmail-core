@@ -126,7 +126,7 @@ func (c comparer) compareFields(path string, typ reflect.Type, s, root *schema) 
 func stringConstants(t *testing.T) map[string][]string {
 	t.Helper()
 	var decls []ast.Decl
-	for _, name := range []string{"contract.go", "manifest.go"} {
+	for _, name := range []string{"contract.go", "manifest.go", "compose.go"} {
 		file, err := parser.ParseFile(token.NewFileSet(), name, nil, 0)
 		if err != nil {
 			t.Fatal(err)

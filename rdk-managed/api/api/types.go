@@ -40,6 +40,8 @@ type Account struct {
 	// The whole name of the channel that says which of the account's threads changed, or that its labels did. Listen to it at the address that
 	// getClient gives as `live`. Use it as it is, and take it from each new startup, as it can change
 	LiveChannel string `json:"liveChannel"`
+	// The types that have a form, with `compose` in `types` of startup, and whether one can be created here
+	Types []AccountType `json:"types"`
 }
 
 // AccountRules is components.schemas.AccountRules in the API's document.
@@ -52,6 +54,19 @@ type AccountRules struct {
 	AfterEverything []Rule `json:"afterEverything"`
 }
 
+// AccountType is components.schemas.AccountType in the API's document.
+//
+// Whether a message of a type can be created in an account
+type AccountType struct {
+	// Its name, as in `types` of startup
+	Type string `json:"type"`
+	// Whether it can
+	Create bool `json:"create"`
+	// A code for why not, such as `notYet`, which core can't do yet. Core's phrase `why.<code>` says it. There may be new ones.
+	// It is left out if `create` is true
+	Why *string `json:"why,omitzero"`
+}
+
 // Address is components.schemas.Address in the API's document.
 //
 // An address of any kind
@@ -59,6 +74,11 @@ type Address struct {
 	Kind  string       `json:"kind"`
 	Value AddressValue `json:"value"`
 }
+
+// AddressFormat is components.schemas.AddressFormat in the API's document.
+//
+// A format of JSON Schema. There may be any
+type AddressFormat string
 
 // AddressValue is components.schemas.AddressValue in the API's document.
 //
@@ -307,6 +327,45 @@ type FileLinks struct {
 	Files []FileLink `json:"files"`
 	// Until when the links work. After that, make the same call again
 	ExpiresAt time.Time `json:"expiresAt"`
+}
+
+// Form is components.schemas.Form in the API's document.
+//
+// The form for creating a message of the type. It is left out for a type that nobody can create. All its words are in the
+// words: the type's `create` starts a message, and its `finish` saves or sends it
+type Form struct {
+	// What finishing it does. With `save` core saves it, and nobody outside the account gets it. With `send` the type
+	// sends it. There may be new ones, and then don't offer to create one
+	Finish string `json:"finish"`
+	// Whether it can have files
+	Attachments bool `json:"attachments"`
+	// What a person fills in, in the order to show them. One of them is `text`
+	Fields []FormField `json:"fields"`
+	// What each kind of address in the fields looks like, by kind: a format of JSON Schema, such as `idn-email` or `uri`. For
+	// one that you don't know, take any text. The kind's name is the type's phrase `addressKind.<kind>`
+	AddressFormats map[string]AddressFormat `json:"addressFormats"`
+}
+
+// FormField is components.schemas.FormField in the API's document.
+//
+// One thing that a person fills in. Its name is the type's phrase `field.<field>`, or else core's own one of that name
+type FormField struct {
+	// What it is, such as `to`, `cc`, `bcc`, `subject` or `text`. There may be new ones, to show by their `kind`
+	Field string `json:"field"`
+	// What to show: a `line`, a longer `text`, or a list of `addresses`. There may be new ones. If a field that you can't
+	// show is `required`, don't offer to create one
+	Kind string `json:"kind"`
+	// Whether it has to be filled in
+	Required bool `json:"required"`
+	// The most characters. Always there for a line and a text
+	MaxLength *int64 `json:"maxLength,omitzero"`
+	// The media types that the text can have, the one that the type likes best first. It is always there for a text, with
+	// `text/plain` among them
+	Formats []string `json:"formats,omitzero"`
+	// The kinds of address to take. Always there for addresses
+	AddressKinds []string `json:"addressKinds,omitzero"`
+	// The most addresses. Always there for addresses
+	MaxItems *int64 `json:"maxItems,omitzero"`
 }
 
 // FoundContact is components.schemas.FoundContact in the API's document.
@@ -661,6 +720,7 @@ type MessageType struct {
 	Audience string `json:"audience"`
 	// The kinds of address that its messages have. A type with none has no such field
 	AddressKinds []string `json:"addressKinds,omitzero"`
+	Compose      *Form    `json:"compose,omitzero"`
 }
 
 // MessagesChange is components.schemas.MessagesChange in the API's document.
@@ -1511,10 +1571,11 @@ type Words struct {
 	Lang    string     `json:"lang"`
 	Version WordsStamp `json:"version"`
 	// Core's own phrases. The name of each says what it is for: `label.inbox` is the list `inbox`, and `error.notFound`
-	// is the kind of error `notFound`
+	// is the kind of error `notFound`. `field.subject` is the field `subject` of a form, and `why.notYet` is why a type
+	// can't be created
 	Core map[string]ClientPhrase `json:"core"`
 	// The phrases of each type, by its name. `name` is what the type is called, and `count` is how many messages there
-	// are, with the plural `count`
+	// are, with the plural `count`. Those of a form are described with `compose` in startup
 	Types map[string]TypeWords `json:"types"`
 }
 

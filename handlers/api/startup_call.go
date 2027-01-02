@@ -6,6 +6,7 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/jarrod-lowe/jmail-core/contract"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/creating"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/labels"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/lists"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/modules/account"
@@ -55,6 +56,9 @@ func (h *Handler) Startup(
 	case err != nil:
 		return nil, err
 	}
+	for i := range accounts {
+		accounts[i].Types = accountTypes(manifests)
+	}
 	all := h.words(manifests)
 	version, err := all.Version()
 	if err != nil {
@@ -95,6 +99,51 @@ func messageTypes(manifests []contract.Manifest) []api.MessageType {
 	for i, m := range manifests {
 		list[i] = api.MessageType{
 			Type: m.Type, Icon: string(m.Icon), Tone: string(m.Tone), Audience: string(m.Audience), AddressKinds: m.AddressKinds,
+			Compose: formOf(m.Compose),
+		}
+	}
+	return list
+}
+
+// formOf is a type's form for a client, with every limit, so that a client needs to know none of core's.
+func formOf(c *contract.Compose) *api.Form {
+	if c == nil {
+		return nil
+	}
+	form := &api.Form{
+		Finish: string(c.Finish), Attachments: c.Attachments, Fields: make([]api.FormField, len(c.Fields)),
+		AddressFormats: make(map[string]api.AddressFormat, len(c.AddressFormats)),
+	}
+	for kind, format := range c.AddressFormats {
+		form.AddressFormats[kind] = api.AddressFormat(format)
+	}
+	for i, f := range c.Fields {
+		length, items := f.Limits()
+		form.Fields[i] = api.FormField{
+			Field: string(f.Field), Kind: string(f.Kind), Required: f.Required, MaxLength: unlessZero(length),
+			AddressKinds: f.AddressKinds, MaxItems: unlessZero(items),
+		}
+		for _, format := range f.Formats {
+			form.Fields[i].Formats = append(form.Fields[i].Formats, string(format))
+		}
+	}
+	return form
+}
+
+func unlessZero(n int) *int64 {
+	if n == 0 {
+		return nil
+	}
+	return new(int64(n))
+}
+
+// accountTypes says which of the types with a form can be created. So far that is the same for every account.
+func accountTypes(manifests []contract.Manifest) []api.AccountType {
+	list := []api.AccountType{}
+	for _, m := range manifests {
+		if m.Compose != nil {
+			can, why := creating.Can(m.Compose)
+			list = append(list, api.AccountType{Type: m.Type, Create: can, Why: unlessEmpty(string(why))})
 		}
 	}
 	return list
