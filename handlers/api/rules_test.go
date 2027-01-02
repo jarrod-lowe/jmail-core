@@ -139,7 +139,7 @@ func TestRulesSayWhatIsWrong(t *testing.T) {
 				`{"in":"body","name":"/steps/0/args/thread","why":"malformed"},{"in":"body","name":"/steps/0/args/to","why":"unknownArgument"},` +
 				`{"in":"body","name":"/steps/0/args/place","why":"missing"},{"in":"body","name":"/position/after","why":"notThere"}]`},
 		"another event": {postRule, "k", strings.Replace(with(`{"stop":true}`), "message.arrives", "message.saved", 1), `[{"in":"body","name":"/when","why":"unknownEvent"}]`},
-		"a change":      {patchRule, "", `{"steps":[{"run":"contacts"}]}`, `[{"in":"body","name":"/steps/0/run","why":"unknownModule"}]`},
+		"a change":      {patchRule, "", `{"steps":[{"run":"spam"}]}`, `[{"in":"body","name":"/steps/0/run","why":"unknownModule"}]`},
 
 		// These aren't what the document says, so they have no reason.
 		"a number that is too great": {postRule, "k", with(`{"if":["a.b","is",[1e999]]}`), `"invalidRequest"`},

@@ -50,7 +50,7 @@ that runs a module by name.
 | Module | Takes | Gives |
 | --- | --- | --- |
 | `message` | `message` | What every message has: `type`, `subject`, `text`, [`senderKind`](ORGANISING.md#who-sent-it-and-what-its-about), which is `unknown` if nothing says, `hasFile`, `arrived` (a date), `incoming`, whether it came to you and isn't one of yours, [`suspect` and `automatic`](TYPE-CONTRACT.md#variables), and `canSummarise`, which [its type says](TYPE-CONTRACT.md#1-registration). **`from` and [`domains`](#the-senders-domains) only if the sender is verified.** `claimedFrom` and `claimedDomains` whoever sent it. [`to` and `toCount`](#who-a-message-is-to). `thread`, the ID of the thread it is in, missing until a rule has joined it to one. [`joinThread`](RULES.md#joining-a-thread) changes it. For one of yours, `wantedThread`, [the thread it asks for](RULES.md#after-you-save-or-send). [Before a message goes](RULES.md#before-a-message-goes), it has no sender, `text` is only what you wrote, and there are `sendAnyway` and `held` |
-| `contacts` | `email`, an address of any kind, or a list of them | `id`, `count`, and `labels`, those on the [contact](ORGANISING.md#contacts) it belongs to. [With a list](#who-a-message-is-to), for all of them together |
+| [`contacts`](#contacts) (6.21) | `address`, one or a list of them | `id`, `count`, and `labels`, those on the [contact](ORGANISING.md#contacts) it belongs to. [With a list](#who-a-message-is-to), for all of them together |
 | `findThread` | `message` | The best thread for the message: `thread`, where [the message's keys](TYPE-CONTRACT.md#how-core-finds-the-thread) lead, or a new one. `youWrote`, if that thread holds a message you sent. `inSpam`, only with a new one: the thread in `spam` that they lead to, if they do |
 | `thread` | `thread` | [That thread](#looking-at-a-thread) as things stand now: `id`, its ID, to compare with that of one you picked; `isNew`; `place`, missing until a new one is given one; `labels`, those on it; `hasUnread`, whether anything in it is [unread](DATA-MODEL.md#read-state), and `hasOpen`, whether anything is still [to be done](ORGANISING.md#messages-to-be-done), this message aside; `onlyFrom`, the address that [all its incoming mail](DATA-MODEL.md#trash-spam-and-new-mail) is from, if that is one, is verified, is of the same kind as this message's, and doesn't differ from that in capitals alone; and `timer`, which is `true` if it has [a timer](RULES.md#timers), and missing if not or [once a rule has moved it](RULES.md#moving-a-thread-cancels-its-timer) (6.20). [What is in that](#timer) has a module of its own |
 | [`timer`](#timer) (6.20) | `thread` | That thread's [timer](RULES.md#timers): `at`, `by`, and each value that it was given, under its own name |
@@ -65,6 +65,25 @@ that runs a module by name.
 - **For a message of yours, `findThread` gives a new thread.** Core doesn't look one up by its keys.
 
 | [`github`](#github) (5.8) | `message` | What an email from GitHub says: `kind`, `result`, `repo`, `workflow`, `branch` and `about` |
+
+### Contacts
+
+**`run contacts` gives what you have on an address:** the labels of the [contact](ORGANISING.md#contacts) that it belongs to, by [the
+closest match](ORGANISING.md#a-contacts-addresses) (6.21). With a list of addresses, it answers for [all of them
+together](#who-a-message-is-to).
+
+| | Says |
+| --- | --- |
+| `labels` | Every label that any of the contacts has, each once. Empty, and not missing, if none was found |
+| `count` | How many different contacts were found |
+| `id` | The contact, if exactly one was found |
+
+- **With an address that is missing, all three are missing,** as for any module. So `address=message.from` finds nothing for a
+  sender who isn't verified, and `message.claimedFrom` is for a rule that is safer done than not.
+- **Every event's rules can use it,** as `thread.onlyFrom` is an address too.
+- **A rule has only the text of an address,** so it is looked for as an `email`, which is the only kind there is.
+- **The [commit](DATA-MODEL.md#commits) doesn't check what it read.** If a contact changes at the same moment, the message is stored
+  as though it had come just before that.
 
 ### GitHub
 
@@ -176,7 +195,7 @@ many** (proposed). They mean the same for every trigger, as in `if message.to co
   missing if you got it by Bcc or through a mailing list, so they can't say whether mail was sent to you.
 - **Both are missing when [a move runs the rules again](ORGANISING.md#moving-a-thread-that-has-just-changed) for a message
   to more people than its row holds,** about 100. An exception that goes by a part of them could hide the message.
-- **`run contacts email=message.to` looks them all up,** as `email` takes one address or a list. So a rule can find
+- **`run contacts address=message.to` looks them all up,** as `address` takes one address or a list. So a rule can find
   that you are about to [write to somebody you blocked](RULES.md#before-a-message-goes).
 
 **With a list, `contacts` answers for all of them together.** `count` is how many contacts were found, so
@@ -184,7 +203,8 @@ many** (proposed). They mean the same for every trigger, as in `if message.to co
 `contains lb_family` means at least one is Family, and `containsNot` that none is. `id` is there only when exactly one
 was found.
 
-**100 people take a few DynamoDB calls,** of up to 100 small reads each, for far less than a cent. Not timed yet. The
+**100 people take a few DynamoDB calls,** of up to 100 small reads each, for far less than a cent: one for each address, and one
+for each of [its domains](ORGANISING.md#a-contacts-addresses). Not timed yet. The
 limit is the envelope's own [1,000 addresses](TYPE-CONTRACT.md#the-envelope). In the kept result a list is only a
 hash, so that it fits (proposed).
 
@@ -228,8 +248,9 @@ hash, so that it fits (proposed).
   message's `content.json` by then, to check it, so this reads nothing more. That `reads` is left out is **superseded**.
 - **Every one of the `args` has to be needed.** The engine doesn't call a module if the value for any of them is missing, so
   one that is then left out can't be had yet.
-- **The kinds are** `message`, `thread`, `place`, `labels`, `text`, `texts`, `number`, `yesNo`, `choice` and `about`. An address is a
-  `text` until something needs to tell them apart.
+- **The kinds are** `message`, `thread`, `place`, `labels`, `text`, `texts`, `number`, `yesNo`, `choice`, `about` and `moment`. An address is a
+  `text` until something needs to tell them apart. An argument can also be an `addressOrList`, which is one address or a list of
+  them, as [`contacts`](#contacts) takes (6.21).
 - **A `choice` lists its `values`.** A rule can use it where another choice goes if that one has all of them, such as in
   `setMessage`.
 - **An `about` is [what a message is about](ORGANISING.md#who-sent-it-and-what-its-about),** in one value with all its parts. Only a

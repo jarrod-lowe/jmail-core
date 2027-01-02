@@ -71,7 +71,7 @@ func TestTheMistakesInSteps(t *testing.T) {
 		"no form":             {`{}`, []Mistake{{"/steps/0", malformed}}},
 		"two forms":           {`{"run":"message","stop":true,"args":{"message":{"ref":"trigger.message"}}}`, []Mistake{{"/steps/0", malformed}}},
 		"a stop with args":    {`{"stop":true,"args":{"a":1}}`, []Mistake{{"/steps/0", malformed}}},
-		"an unknown module":   {`{"run":"contacts","args":{"a":null}},{"if":["contacts.id","is",[{"id":"a"}]]}`, []Mistake{{"/steps/0/run", unknownModule}}},
+		"an unknown module":   {`{"run":"spam","args":{"a":null}},{"if":["spam.id","is",[{"id":"a"}]]}`, []Mistake{{"/steps/0/run", unknownModule}}},
 		"an unknown action":   {above + `{"do":"notify","args":{"phone":true}}`, []Mistake{{"/steps/3/do", unknownAction}}},
 		"a value from nobody": {`{"if":["order.number","exists"]}`, []Mistake{{"/steps/0/if/0", unknownValue}}},
 		"a value from below":  {ifIncoming + `,` + asksMessage, []Mistake{{"/steps/0/if/0", unknownValue}}},

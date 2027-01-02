@@ -37,7 +37,7 @@ The owner also agreed on 2026-12-31 that until later steps need more:
   since 5.8 [`github`](MODULES.md#github), and since 6.13 [each type's own](MODULES.md#a-message-types-own). They don't give
   `type`, `text`, `hasFile`, `arrived`, `canSummarise`, `isNew` or `hasOpen` yet. Since 6.20 there are also the action
   [`setTimer`](#timers), and the modules [`timer`](MODULES.md#timer), [`times`](MODULES.md#times) and
-  [`account`](MODULES.md#account). A step with anything unknown ends its rule, and is logged with the rule's ID. In a rule for a message, a `run` is the
+  [`account`](MODULES.md#account), and since 6.21 [`contacts`](MODULES.md#contacts). A step with anything unknown ends its rule, and is logged with the rule's ID. In a rule for a message, a `run` is the
   exception: with a name that nothing has, it gives nothing, as a type may have gone (6.13).
 - **If the rules' code crashes, an error is logged,** and there is no alarm until step 8.5.
 - **The row of a message says which rule chose its thread, `threadBy`, and which its place, `placeBy`.** Each is `core` for a
@@ -71,7 +71,7 @@ are four kinds of step:
   "description": "Keeps an order in one thread, whoever writes.",
   "steps": [
     { "run": "message", "args": { "message": { "ref": "trigger.message" } } },
-    { "run": "contacts", "args": { "email": { "ref": "message.from" } } },
+    { "run": "contacts", "args": { "address": { "ref": "message.from" } } },
     { "if": ["contacts.labels", "contains", [{ "id": "lb_orders" }]] },
     { "run": "order", "args": { "message": { "ref": "trigger.message" }, "issuer": { "ref": "contacts.id" } } },
     { "if": ["order.thread", "exists"] },
@@ -219,7 +219,7 @@ that makes it clear. This is the rule above:
 rule orders "Orders"
   | Keeps an order in one thread, whoever writes.
   run message message=trigger.message
-  run contacts email=message.from
+  run contacts address=message.from
   if contacts.labels contains lb_orders
   run order message=trigger.message issuer=contacts.id
   if order.thread exists
@@ -408,7 +408,8 @@ action appears by itself.
 - **An editor doesn't have to know any kind.** `written` says whether to offer a box for text or a number, yes and no, the choices,
   or a list of IDs. `of` says to add the account's own labels to those, or its threads. `refs` says which values from above fit.
   So `threadToJoin` is a kind of its own, with `new`. That the place to move to is one too, `placeToMoveTo`, is
-  **superseded** (6.20), as a rule can move a thread to any place.
+  **superseded** (6.20), as a rule can move a thread to any place. `addressOrList` is one too (6.21), where a text or a list of texts
+  fits, or an address that is written.
 - **`takesOwn` says that a step can have arguments under names of the rule's own,** as [`setTimer`](#timers) can: how many, of
   what kind, and which names they can't have. `givesOwn` says that a module gives values under such names, as
   [`timer`](MODULES.md#timer) does (6.20). Both are of the kind `value`, which is written as text, a number, yes or no, or an ID.
@@ -480,7 +481,7 @@ nests.
   | from Moana or Hana | `if message.from isNot ["moana@post.example", "hana@post.example"]` |
   | from somebody in your contacts | `if contacts.id missing` |
   | from somebody labelled Family | `if contacts.labels containsNot lb_family` |
-  | to anybody labelled Family, with `run contacts email=message.to` | `if contacts.labels containsNot lb_family` |
+  | to anybody labelled Family, with `run contacts address=message.to` | `if contacts.labels containsNot lb_family` |
   | with "invoice" in the subject | `if message.subject containsNot "invoice"` |
 
   An exception is one condition. "Except from Moana **and** about invoices" is a rule of its own above, with a `stop`.
@@ -1004,7 +1005,7 @@ rule forgot-file "Forgotten attachment"
 rule blocked-people "Blocked people"
   run message message=trigger.message
   if message.sendAnyway isNot true
-  run contacts email=message.to
+  run contacts address=message.to
   if contacts.labels contains lb_blocked
   holdMessage message=trigger.message text="This goes to someone you blocked."
 ```
@@ -1271,8 +1272,8 @@ reading](#how-rules-are-shown-here):
 | --- | --- |
 | Suspect mail | `run` message; `if` `message.suspect` is true; `joinThread thread=new`; `moveThread thread=joinThread.thread place=spam`; `stop` |
 | GitHub (5.8) | `run` message; `if` `message.from` is `"notifications@github.com"`; `setMessage senderKind=notification`; `run` [github](MODULES.md#github); `setMessage about=github.about` |
-| Blocked senders | `run` message; `run` contacts, `email=message.claimedFrom`; `if` `contacts.labels` contains Blocked; `joinThread thread=new`; `moveThread thread=joinThread.thread place=spam`; `stop` |
-| [Spam check](#spam-check), later | `run` message; `if` `message.type` is email; `run` contacts, `email=message.from`; `if` `contacts.id` missing; `run` spam; `if` `spam.score` atLeast 90; `joinThread thread=new`; `moveThread thread=joinThread.thread place=spam`; `stop` |
+| Blocked senders | `run` message; `run` contacts, `address=message.claimedFrom`; `if` `contacts.labels` contains Blocked; `joinThread thread=new`; `moveThread thread=joinThread.thread place=spam`; `stop` |
+| [Spam check](#spam-check), later | `run` message; `if` `message.type` is email; `run` contacts, `address=message.from`; `if` `contacts.id` missing; `run` spam; `if` `spam.score` atLeast 90; `joinThread thread=new`; `moveThread thread=joinThread.thread place=spam`; `stop` |
 | Replies to you | `run` findThread; `if` `findThread.youWrote` is true; `joinThread thread=findThread.thread` |
 | More spam | `run` message; `run` findThread; `run` thread, `thread=findThread.inSpam`; `if` `thread.onlyFrom` is `message.from`; `joinThread thread=findThread.inSpam` |
 | Join | `run` findThread; `if` `findThread.thread` exists; `joinThread thread=findThread.thread` |

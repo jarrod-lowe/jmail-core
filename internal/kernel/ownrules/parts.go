@@ -47,17 +47,17 @@ type Event struct {
 var Events = []Event{{
 	When:    Arrives,
 	Gives:   []manifest.Variable{gives("message", manifest.Message), gives(TriggerNow, manifest.Moment)},
-	Modules: []string{"message", "findThread", "thread", "timer", "times", "account", "github"},
+	Modules: []string{"message", "contacts", "findThread", "thread", "timer", "times", "account", "github"},
 	Actions: []string{"joinThread", "moveThread", "labelThread", "unlabelThread", "setTimer", "setMessage"},
 }, {
 	When:    TimeComes,
 	Gives:   []manifest.Variable{gives("thread", manifest.Thread), gives(TriggerNow, manifest.Moment)},
-	Modules: []string{"thread", "timer", "times", "account"},
+	Modules: []string{"contacts", "thread", "timer", "times", "account"},
 	Actions: []string{"moveThread", "labelThread", "unlabelThread", "setThread", "setTimer"},
 }, {
 	When:    Moved,
 	Gives:   []manifest.Variable{gives("thread", manifest.Thread), gives("movedBy", manifest.Text), gives(TriggerNow, manifest.Moment)},
-	Modules: []string{"thread", "timer", "times", "account"},
+	Modules: []string{"contacts", "thread", "timer", "times", "account"},
 	Actions: []string{"moveThread", "labelThread", "unlabelThread", "setThread", "setTimer"},
 }}
 
@@ -236,6 +236,7 @@ var Kinds = []Kind{
 		Kind: manifest.Texts, ListOf: manifest.Text, Refs: []manifest.Kind{manifest.Texts},
 		Compare: append([]string{"contains", "containsNot", "startsWith", "endsWith"}, whetherIsThere...),
 	},
+	{Kind: manifest.AddressOrList, Written: FormText, Refs: []manifest.Kind{manifest.Text, manifest.Texts, AValue}},
 	{
 		Kind: manifest.Number, Written: FormNumber, Refs: []manifest.Kind{manifest.Number, AValue},
 		Compare: append([]string{"is", "isNot", "atLeast"}, whetherIsThere...),
