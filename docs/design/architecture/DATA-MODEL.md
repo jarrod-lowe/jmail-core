@@ -345,7 +345,9 @@ stored before 3.7 has no `labels` and is in no list. There are only made-up ones
 **What a thread's row shows doesn't depend on which message came first** (the owner, 2026-12-31): the subject of the
 oldest, the preview of the newest, and the last 5 people who wrote to the account, the newest first. If nobody has, they
 are those the account wrote to. For that, `first`, `last` and `lastIn` hold the positions of the oldest message, the
-newest, and the one that came in last, and each person has the `last` of theirs. A position is `<sortAt>#<msg>`, as in the
+newest, and the one that came in last, and each person has the `last` of theirs. [Private messages that you
+write](ORGANISING.md#messages-to-be-done) count for none of that, unless the thread has only those, when its row has
+`onlyPrivate`. A position is `<sortAt>#<msg>`, as in the
 membership. **Two things do depend on it: the messages' numbers,** and with them which of the messages [a client
 had seen](#read-state). A thread stored before 4.4
 has none of these, and no key leads to it.
@@ -637,6 +639,10 @@ operator's own login and not as a Lambda.
   rule that wrote it, whether it is done, by whom and when, whether it is deleted, and its save number. Each save
   is a new file, and the highest number wins. If the function dies before writing one, the repeated call writes it, and the daily sweep checks for
   any still missing.
+
+  **So far** (11.1) there is only its first save: `thread`, `wantedThread`, `writtenBy`, the ID of the user, and `save`, which is
+  1, beside the envelope. The message's row has the last three too, the number as `saves`, and the hash of the `request` that
+  made it. So a repeat is known for good, and not only for 24 hours.
 - **After a restore, and before anyone can log in, a repair job:**
   1. runs every marked purge again, as restored rows would bring that mail back. Each purge's marker (IDs and counts
      only) stays in `purges/` for 90 days

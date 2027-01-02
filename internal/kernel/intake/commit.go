@@ -150,6 +150,7 @@ type delivery struct {
 	kept     string               // the name of the stored envelope, without its folder
 	gave     map[string]rows.Item // what is kept of each module that ran for it, or nil if that failed
 	added    bool                 // whether the last attempt added the message, and not only a delivery of it
+	saved    *saved               // for a message that a person wrote here, and nil for one from a type
 }
 
 // promised reads which files were promised for a message, or gives nil.
@@ -238,6 +239,13 @@ type keptEnvelope struct {
 	Type     string            `json:"type"`
 	Envelope contract.Envelope `json:"envelope"`
 	Files    []keptFile        `json:"files,omitempty"` // only for a message's first delivery
+
+	// Only for a message that a person wrote here. Such a file says what was really stored, so it is written after the
+	// commit, and has the thread too.
+	Thread       string `json:"thread,omitempty"`
+	WantedThread string `json:"wantedThread,omitempty"`
+	WrittenBy    string `json:"writtenBy,omitempty"` // the ID of the user
+	Save         int64  `json:"save,omitempty"`      // counted from 1. Of several files, the one with the most is the message as it is
 }
 
 type keptFile struct {
@@ -251,20 +259,38 @@ type keptFile struct {
 
 // keepEnvelope stores the envelope as a file of the message. A retry has the same name, and finds it there.
 func (d *delivery) keepEnvelope(ctx context.Context) error {
+	data, err := d.keep("")
+	if err != nil {
+		return err
+	}
+	return d.addFile(ctx, files.OfMessage(d.account, d.message)+d.kept, "application/json", data)
+}
+
+// keep gives what is in the file with the envelope, and notes its name. The thread is only for a message that a person wrote
+// here.
+func (d *delivery) keep(thread string) ([]byte, error) {
 	kept := keptEnvelope{Version: envelopeVersion, Type: d.kind, Envelope: d.envelope}
 	for _, f := range d.files {
 		kept.Files = append(kept.Files, keptFile(f))
 	}
+	if d.saved != nil {
+		kept.Thread, kept.WantedThread, kept.WrittenBy, kept.Save = thread, d.saved.WantedThread, d.saved.User, firstSave
+	}
 	data, err := json.Marshal(kept, json.Deterministic(true))
 	if err != nil {
-		return errors.New("write the envelope as JSON") // the cause could have a value in it
+		return nil, errors.New("write the envelope as JSON") // the cause could have a value in it
 	}
 	hash := sha256.Sum256(data)
 	d.kept = envelopeFile + hex.EncodeToString(hash[:])
+	return data, nil
+}
+
+// addFile stores a file whose name has the hash of what is in it. If it is there already, that is a success.
+func (i *Intake) addFile(ctx context.Context, name, mediaType string, data []byte) error {
+	hash := sha256.Sum256(data)
 	for try := 1; ; try++ {
-		_, err = d.adder.PutObject(ctx, &s3.PutObjectInput{
-			Bucket: &d.bucket, Key: aws.String(files.OfMessage(d.account, d.message) + d.kept), Body: bytes.NewReader(data),
-			ContentType: aws.String("application/json"), IfNoneMatch: aws.String("*"),
+		_, err := i.adder.PutObject(ctx, &s3.PutObjectInput{
+			Bucket: &i.bucket, Key: &name, Body: bytes.NewReader(data), ContentType: &mediaType, IfNoneMatch: aws.String("*"),
 			ChecksumSHA256: aws.String(base64.StdEncoding.EncodeToString(hash[:])),
 		})
 		if err == nil || files.Code(err) == "PreconditionFailed" { // it is there already
@@ -272,7 +298,7 @@ func (d *delivery) keepEnvelope(ctx context.Context) error {
 		}
 		// S3 says this while another upload of the same name is under way, which may yet fail.
 		if files.Code(err) != "ConditionalRequestConflict" || try == putTries {
-			return files.Error("store the envelope", err)
+			return files.Error("store a file", err)
 		}
 		select {
 		case <-ctx.Done():
@@ -320,6 +346,11 @@ func (d *delivery) addMessage(ctx context.Context, tx *commit.Tx) (string, error
 	isNew := thread == p.fresh
 	if isNew != (before == nil) {
 		return "", errors.New("a new thread's ID is taken, or an old one's isn't there")
+	}
+	if d.saved != nil { // the name of its envelope depends on the thread
+		if d.saved.file, err = d.keep(thread); err != nil {
+			return "", err
+		}
 	}
 	message, err := d.messageRow(thread)
 	if err != nil {
@@ -379,8 +410,10 @@ func (d *delivery) addMessage(ctx context.Context, tx *commit.Tx) (string, error
 		return "", err
 	}
 	tx.PutUnread(member) // it is as the message's row says
-	prep := rows.PrepKey(d.account, d.message)
-	tx.Delete(text(prep[rows.PK]), text(prep[rows.SK]))
+	if d.promised != nil {
+		prep := rows.PrepKey(d.account, d.message)
+		tx.Delete(text(prep[rows.PK]), text(prep[rows.SK]))
+	}
 	// With the message, and so before the vectors are there: a search misses some if this is too low, but not if it is too high.
 	day := rows.VectorsKey(d.account, d.envelope.SortAt)
 	tx.Add(text(day[rows.PK]), text(day[rows.SK]), map[string]int64{vectors: d.vectors})
@@ -431,8 +464,12 @@ func (d *delivery) addDelivery(ctx context.Context, tx *commit.Tx, message rows.
 
 // log has IDs only, as it goes to others. The delivery's ID is one, as the contract with types asks.
 func (d *delivery) log(tx *commit.Tx, thread string, events ...types.AttributeValue) {
+	who := "type#" + d.kind
+	if d.saved != nil {
+		who = "user#" + d.saved.User
+	}
 	tx.Log(rows.Item{
-		"at": rows.Number(d.now().UnixMilli()), "who": rows.Text("type#" + d.kind),
+		"at": rows.Number(d.now().UnixMilli()), "who": rows.Text(who),
 		"messages": listOf([]types.AttributeValue{rows.Text(d.message)}),
 		"threads":  listOf([]types.AttributeValue{rows.Text(thread)}),
 		"events":   listOf(events), "correlationId": rows.Text(d.envelope.DeliveryID),

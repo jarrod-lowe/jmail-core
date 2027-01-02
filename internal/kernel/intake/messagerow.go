@@ -93,6 +93,9 @@ func (d *delivery) messageRow(thread string) (rows.Item, error) {
 	item[fileCountName] = rows.Number(int64(len(files)))
 	item["files"] = listOf(start(files, maxFileBytes))
 	item["content"], err = fileValue(byID[e.Content.File], "")
+	if d.saved != nil {
+		d.saved.addTo(item)
+	}
 	return item, err
 }
 
@@ -151,6 +154,9 @@ const arrived = "arrived"
 // youWrote is in the row of a thread in which the account has written to somebody.
 const youWrote = "youWrote"
 
+// onlyPrivate is in the row of a thread that holds nothing but private messages which its people wrote: see isQuiet.
+const onlyPrivate = "onlyPrivate"
+
 // onlyFrom is in the row of a thread if everything that came in is from one address, and that is sure: the address. If a
 // message came in and there is none, that isn't so, or the thread is from before step 5.4.
 const onlyFrom = "onlyFrom"
@@ -189,12 +195,17 @@ func (d *delivery) addTo(thread rows.Item, contentRev string, number int64, read
 	e := d.envelope
 	in := e.Direction == contract.DirectionIn
 	at := rows.Position(e.SortAt, d.message)
-	if was := text(thread[first]); was == "" || at < was {
-		thread[first], thread["subject"] = rows.Text(at), rows.Text(e.Title)
+	isNew, quiet := thread["count"] == nil, d.isQuiet()
+	switch {
+	case isNew && quiet:
+		thread[onlyPrivate] = &types.AttributeValueMemberBOOL{Value: true}
+	case !quiet && thread[onlyPrivate] != nil: // the first that isn't takes the place of them all
+		for _, name := range []string{onlyPrivate, first, last} {
+			delete(thread, name)
+		}
 	}
-	if at > text(thread[last]) {
-		thread[last], thread["preview"] = rows.Text(at), rows.Text(e.Preview)
-		thread["lastAt"] = rows.Number(e.SortAt.UnixMilli())
+	if !quiet || thread[onlyPrivate] != nil {
+		d.show(thread, at)
 	}
 	// Its people are those who wrote to the account. Until somebody has, they are those the account wrote to.
 	people := list(thread["people"])
@@ -234,6 +245,24 @@ func (d *delivery) addTo(thread rows.Item, contentRev string, number int64, read
 	counts[d.kind] = oneMore(counts[d.kind])
 	thread["types"] = mapValue(counts)
 	thread["contentRev"] = rows.Text(contentRev)
+}
+
+// isQuiet says whether the message is a private one that somebody wrote here, such as a note. It doesn't change what a list shows
+// of its thread, nor where, unless the thread holds only such messages. "Messages to be done" in ORGANISING.md says so.
+func (d *delivery) isQuiet() bool {
+	return d.envelope.Direction != contract.DirectionIn && d.audience == contract.AudienceAccount
+}
+
+// show puts in a thread's row what a list shows of this message, which is at this position, if it is the oldest or the newest.
+func (d *delivery) show(thread rows.Item, at string) {
+	e := d.envelope
+	if was := text(thread[first]); was == "" || at < was {
+		thread[first], thread["subject"] = rows.Text(at), rows.Text(e.Title)
+	}
+	if at > text(thread[last]) {
+		thread[last], thread["preview"] = rows.Text(at), rows.Text(e.Preview)
+		thread["lastAt"] = rows.Number(e.SortAt.UnixMilli())
+	}
 }
 
 // sentBy changes a thread's row to say who the message is from and what it is about, if it is the newest that came in. As in
