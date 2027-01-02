@@ -35,6 +35,7 @@ type Core interface {
 	FindThread(ctx context.Context, args rules.Values) (rules.Values, error)
 	OfThread(ctx context.Context, args rules.Values) (rules.Values, error)
 	OfTimer(ctx context.Context, args rules.Values) (rules.Values, error)
+	OfContacts(ctx context.Context, args rules.Values) (rules.Values, error)
 	// Once gives what a module makes of the parts of the message that its manifest asks for. It runs only once for a message, and
 	// core keeps what it gave.
 	Once(ctx context.Context, m manifest.Manifest, read func(manifest.Parts) map[string]any) rules.Values
@@ -59,6 +60,13 @@ var All = []Module{
 			gives("to", manifest.Texts), gives("toCount", manifest.Number), gives("thread", manifest.Thread),
 		},
 	}, Core.OfMessage, false},
+	{manifest.Manifest{
+		Module: "contacts", ContractVersion: manifest.Version, Version: 1,
+		Args: []manifest.Arg{needs("address", manifest.AddressOrList)},
+		Variables: []manifest.Variable{
+			gives("id", manifest.Text), gives("count", manifest.Number), gives("labels", manifest.Labels),
+		},
+	}, Core.OfContacts, false},
 	{manifest.Manifest{
 		Module: "findThread", ContractVersion: manifest.Version, Version: 1,
 		Args: []manifest.Arg{needs("message", manifest.Message)},

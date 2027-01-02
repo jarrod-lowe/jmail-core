@@ -3,6 +3,7 @@ package lists
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -34,7 +35,7 @@ type Thread struct {
 	SenderKind       contract.SenderKind // of its newest message that came in, and so is About
 	About            *contract.About
 	Unread           bool
-	LastAt           time.Time
+	FirstAt, LastAt  time.Time // of its first message and its last. No FirstAt if its row doesn't say
 	Count            int64
 	Types            map[string]int64 // how many messages of each type
 	Arrived          int64            // the number of the last message that came in
@@ -54,7 +55,41 @@ type Label struct {
 type Person struct{ Kind, Value, Name string }
 
 // Shown are the parts of a thread's row that Show needs.
-var Shown = []string{rows.PK, rows.Rev, "subject", "preview", "people", NewestIn, "unread", "lastAt", "count", "types", arrived, Labels, timer}
+var Shown = []string{rows.PK, rows.Rev, "subject", "preview", "people", NewestIn, "unread", first, "lastAt", "count", "types", arrived, Labels, timer}
+
+// first is, in a thread's row, the position of its first message.
+const first = "first"
+
+// IDs gives which threads are in a list whose last message is from then on, the newest first. It may give the same one twice,
+// if that changes at the time. If there are more than most, it gives one more than that, and so has to read only that many.
+func IDs(ctx context.Context, client *dynamodb.Client, table, account, list string, since time.Time, most int) ([]string, error) {
+	from := "0"
+	if !since.IsZero() {
+		from = strings.TrimSuffix(rows.Position(since, ""), "#") // which is before any of that time
+	}
+	var ids []string
+	pages := dynamodb.NewQueryPaginator(client, &dynamodb.QueryInput{
+		TableName:              &table,
+		KeyConditionExpression: aws.String(rows.PK + " = :pk AND " + rows.SK + " BETWEEN :from AND :to"),
+		ExpressionAttributeValues: rows.Item{
+			":pk": rows.Text(rows.ListPartition(account, list)), ":from": rows.Text(from), ":to": rows.Text(":"), // after any digit
+		},
+		ScanIndexForward: aws.Bool(false),
+		ConsistentRead:   aws.Bool(true),
+		Limit:            aws.Int32(int32(most + 1)), //nolint:gosec // it is a small constant
+	})
+	for pages.HasMorePages() && len(ids) <= most {
+		page, err := pages.NextPage(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("read which threads a list has: %w", err)
+		}
+		for _, item := range page.Items {
+			_, id, _ := strings.Cut(text(item[rows.SK]), "#")
+			ids = append(ids, id)
+		}
+	}
+	return ids[:min(len(ids), most+1)], nil
+}
 
 // Read reads a page of a list: the first one, or with a cursor the one that it is for. It reads which threads those are,
 // and then the threads. If one changes between the two, it is given as it is now, in its new position. It is left out if it
@@ -120,6 +155,13 @@ func Show(account string, row rows.Item) (Thread, error) {
 		Rev: text(row[rows.Rev]), Subject: text(row["subject"]), Preview: text(row["preview"]),
 		Unread: unread(row) == 1, LastAt: at.UTC(), Count: number(row["count"]), Place: Place(row), Arrived: Arrived(row), Types: map[string]int64{},
 		Timer: TimerOf(row),
+	}
+	if at, _, ok := strings.Cut(text(row[first]), "#"); ok {
+		ms, err := strconv.ParseInt(at, 10, 64)
+		if err != nil {
+			return Thread{}, errors.New("the time of a thread's first message can't be read")
+		}
+		thread.FirstAt = time.UnixMilli(ms).UTC()
 	}
 	thread.SenderKind, thread.About = Sender(row[NewestIn])
 	people, _ := row["people"].(*types.AttributeValueMemberL)

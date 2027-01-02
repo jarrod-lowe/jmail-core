@@ -25,6 +25,7 @@ const (
 	inWindow  = 100  // vectors
 	inWindows = 3000 // in all of them, the most that the trial tested. What is older gets one search, which may miss some
 	atOnce    = 15   // searches, beside the one by words
+	eachTime  = 300  // vectors, of those that are found in a window, or among the messages that a search names
 	daySecs   = 24 * 60 * 60
 )
 
@@ -179,14 +180,19 @@ func (s Search) inWindows(ctx context.Context, vector []float32, filter searchin
 			if w.to < endOfTime {
 				part.Before = time.Unix(w.to, 0)
 			}
-			found[i], err = s.Index.ByMeaning(ctx, vector, maxVectors, part)
+			found[i], err = s.Index.ByMeaning(ctx, vector, eachTime, part)
 			return err
 		})
 	}
 	if err := group.Wait(); err != nil {
 		return nil, err
 	}
-	all := slices.Concat(found...) // a message is in one window, as all its vectors have one time
+	return nearest(found), nil // a message is in one window, as all its vectors have one time
+}
+
+// nearest makes one list of several searches by meaning, which have no message in common.
+func nearest(found [][]searchindex.Found) []searchindex.Found {
+	all := slices.Concat(found...)
 	slices.SortStableFunc(all, func(a, b searchindex.Found) int { return cmp.Compare(a.Distance, b.Distance) })
-	return all, nil
+	return all
 }

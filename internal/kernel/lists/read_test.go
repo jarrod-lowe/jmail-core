@@ -74,6 +74,7 @@ func TestRead(t *testing.T) {
 	store(t, client, "old", full("old", newest.Add(-time.Hour), false, labels.Inbox))
 	store(t, client, "bin", full("bin", newest.Add(time.Hour), true, labels.Trash))
 	row := full("new", newest, true, labels.Inbox, "l1")
+	row["first"] = rows.Text(rows.Position(newest.Add(-time.Hour), "m1"))
 	row[NewestIn] = &types.AttributeValueMemberM{Value: rows.Item{
 		"last": rows.Text("1#a"), "senderKind": rows.Text("bulk"), "about": &types.AttributeValueMemberM{Value: rows.Item{
 			"key": rows.Text("k"), "name": rows.Text("A thing"), "state": rows.Text("good"),
@@ -95,7 +96,7 @@ func TestRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := Thread{
-		ID: "new", Rev: rev, Subject: "About new", Preview: "Hello", Unread: true, LastAt: newest, Count: 2, Arrived: 2,
+		ID: "new", Rev: rev, Subject: "About new", Preview: "Hello", Unread: true, FirstAt: newest.Add(-time.Hour), LastAt: newest, Count: 2, Arrived: 2,
 		People: []Person{{"madeup", "someone", "Someone"}, {"madeup", "other", ""}}, SenderKind: contract.SenderBulk,
 		About: &contract.About{Key: "k", Name: "A thing", State: contract.StateGood},
 		Types: map[string]int64{"madeup": 2}, Place: labels.Inbox,
@@ -106,6 +107,27 @@ func TestRead(t *testing.T) {
 	}
 	if empty, err := Read(t.Context(), client, "main", "a2", labels.Inbox, ""); err != nil || len(empty.Threads) != 0 {
 		t.Errorf("another account has %q: %v", ids(empty), err)
+	}
+}
+
+func TestIDs(t *testing.T) {
+	client := dynamodb.NewFromConfig(dynamotest.NewTable(t, dynamotest.Faults{}).Config())
+	for i, id := range []string{"a", "b", "c", "d"} {
+		store(t, client, id, full(id, newest.Add(time.Duration(i)*time.Second), false, labels.Inbox))
+	}
+	for name, c := range map[string]struct {
+		since time.Time
+		most  int
+		want  string
+	}{
+		"all":      {time.Time{}, 4, "d c b a"},
+		"too many": {time.Time{}, 2, "d c b"},
+		"since":    {newest.Add(2 * time.Second), 4, "d c"},
+		"later":    {newest.Add(time.Hour), 4, ""},
+	} {
+		if got, err := IDs(t.Context(), client, "main", "a1", labels.Inbox, c.since, c.most); err != nil || strings.Join(got, " ") != c.want {
+			t.Errorf("%s: it gives %v, with the error %v", name, got, err)
+		}
 	}
 }
 

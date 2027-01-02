@@ -18,6 +18,8 @@ type Found struct {
 	Meaning bool // one of its vectors is among the nearest
 	// How far its nearest vector is. Only ByMeaning says so, and the results of several can be merged by it.
 	Distance float32
+	// How well it has the words, where more is better. Only ByWords says so, for the same use.
+	Score float64
 }
 
 // Searcher searches the index of one account, for messages that fit a filter. AWS takes up to 1,024 characters of text. An
@@ -57,8 +59,7 @@ func (s Searcher) query(ctx context.Context, n int, text string, vector []float3
 		for _, field := range textFields(s.Language) {
 			query.QueryTexts = append(query.QueryTexts, types.QueryText{MetadataKey: field.MetadataKey, Text: &text})
 		}
-		// Only then is it in doubt how a message was found. That the scores say so is what AWS documents.
-		query.ReturnScores = vector != nil
+		query.ReturnScores = true
 	}
 	var all []Found
 	at := map[string]int{}
@@ -72,7 +73,9 @@ func (s Searcher) query(ctx context.Context, n int, text string, vector []float3
 		}
 		for _, v := range page.Vectors {
 			found := Found{Words: text != "", Meaning: vector != nil, Distance: aws.ToFloat32(v.Distance)}
-			if scores := v.Scores; scores != nil && query.ReturnScores {
+			if scores := v.Scores; scores != nil && vector == nil {
+				found.Score = scoreOf(scores.Bm25Scores)
+			} else if scores != nil { // it is in doubt how the message was found. That the scores say so is what AWS documents
 				found.Words = len(scores.Bm25Scores) > 0
 				found.Meaning = scores.VectorDistance != nil || !found.Words
 			}
@@ -89,4 +92,13 @@ func (s Searcher) query(ctx context.Context, n int, text string, vector []float3
 		}
 		query.NextToken = page.NextToken
 	}
+}
+
+// scoreOf is how well a vector has the words of a search: the sum of its scores for each field. AWS doesn't say how it makes one
+// order of the fields, so that this gives the same one has to be tested there.
+func scoreOf(fields []types.Bm25Score) (sum float64) {
+	for _, field := range fields {
+		sum += float64(aws.ToFloat32(field.Score))
+	}
+	return sum
 }

@@ -61,11 +61,11 @@ what. **Designed** means another page says how. **Proposed** means it was missin
 | List, edit, move, turn off and delete the rules of each trigger, and know which always run, and which jmail stopped and why | [Order](RULES.md#order-and-stop), [`enabled` and `problem`](RULES.md#turning-a-rule-off), [after everything](RULES.md#after-everything) | Built (6.14) for mail that arrives | 6, 9 |
 | Know which starting rules are new or changed, take or keep each, and put one back | [`GET /v1/default-rules`](RULES.md#when-starting-rules-change), its version in startup, and `from` when a rule is added or changed | Built (6.23) | 6 |
 | Give a rule a description, and know when no rule chose a message's thread | [The stored form](RULES.md#the-stored-form), [after everything](RULES.md#after-everything) | Designed | 6 |
-| Keep contacts, with labels and whole domains, and find the one that an address belongs to | [`/contacts`, `contacts:find`](ORGANISING.md#contacts) | Built (6.21). Rules can't go by them yet | 6 |
+| Keep contacts, with labels and whole domains, and find the one that an address belongs to | [`/contacts`, `contacts:find`](ORGANISING.md#contacts) | Built (6.21), and rules can go by them | 6 |
 | Warn that strangers share a domain, before it is saved as a contact's | The client's own, as [core takes any domain](ORGANISING.md#a-contacts-addresses) | – | – |
 | **Find** | | | |
 | Find by words and meaning | [`POST /search`](PROTOCOL.md#search) | Built (6.6) | 6 |
-| Find by place, label, person and date | [`POST /search`](PROTOCOL.md#search), with filters | Built for dates and senders (6.8) | 6 |
+| Find by place, label, person and date | [`POST /search`](PROTOCOL.md#search), with filters | Built for all but people (6.8), which are 6.9 | 6 |
 | Show what matched in a message, and find an exact phrase | `POST /search` | To design (6.28) | 6 |
 | Go anywhere in a long list | [Month totals](DATA-MODEL.md#any-position-in-a-big-inbox) | Designed | 5 |
 | **Create** | | | |

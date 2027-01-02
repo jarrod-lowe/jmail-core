@@ -20,6 +20,7 @@ const (
 	LongestAddress = 254
 	longestDomain  = 253  // in DNS
 	longestIDN     = 1024 // that is converted, as the time that takes grows with the square
+	mostAbove      = 10   // domains above an address's own, as each is a read
 )
 
 // Normal gives an address as it is stored and looked for. A whole domain is written as @shop.example. ok is false if it isn't
@@ -43,8 +44,9 @@ func Normal(given contract.Address) (normal contract.Address, ok bool) {
 	return contract.Address{Kind: Email, Value: value}, true
 }
 
-// matches are what a contact can have for an address to be its own, the closest first: the address, its domain, and each
-// domain above that. The address is as its type gives it, so in its normal form, and it can also be a domain.
+// matches are what a contact can have for an address to be its own, the closest first: the address, its domain, and the
+// domains above that. If those are very many, it is only the shortest, so @shop.example is always one. The address is as its type
+// gives it, so in its normal form, and it can also be a domain.
 func matches(a contract.Address) []contract.Address {
 	if a.Kind != Email {
 		return nil
@@ -58,8 +60,12 @@ func matches(a contract.Address) []contract.Address {
 	if at < 0 || !isDomain(domain) {
 		return found
 	}
-	for more := true; more; _, domain, more = strings.Cut(domain, ".") {
-		found = append(found, contract.Address{Kind: a.Kind, Value: "@" + domain})
+	above := strings.Count(domain, ".")
+	for i := 0; i <= above; i++ {
+		if i == 0 || above-i < mostAbove {
+			found = append(found, contract.Address{Kind: a.Kind, Value: "@" + domain})
+		}
+		_, domain, _ = strings.Cut(domain, ".")
 	}
 	return found
 }

@@ -22,8 +22,8 @@ const (
 // found is a vector that a search finds.
 type found struct {
 	key      string
-	matched  []string // the fields that have a word of the query
-	near     bool     // whether it is among the nearest
+	matched  []any // the fields that have a word of the query, each with its score
+	near     bool  // whether it is among the nearest
 	distance float64
 	fused    float64
 }
@@ -87,7 +87,7 @@ func (v *Vectors) query(w http.ResponseWriter, r Request, index Object) {
 					if byWords[key] == nil {
 						byWords[key] = &found{key: key}
 					}
-					byWords[key].matched = append(byWords[key].matched, one.MetadataKey)
+					byWords[key].matched = append(byWords[key].matched, Object{"metadataKey": one.MetadataKey, "score": n})
 					count[key] += n
 				}
 			}
@@ -115,12 +115,8 @@ func (v *Vectors) query(w http.ResponseWriter, r Request, index Object) {
 			if f.near {
 				scores["vectorDistance"] = f.distance
 			}
-			var bm25 []any
-			for _, field := range f.matched {
-				bm25 = append(bm25, Object{"metadataKey": field, "score": 1})
-			}
-			if bm25 != nil {
-				scores["bm25Scores"] = bm25
+			if f.matched != nil {
+				scores["bm25Scores"] = f.matched
 			}
 			one["scores"] = scores
 		}

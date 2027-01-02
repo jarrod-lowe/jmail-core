@@ -15,19 +15,27 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/embed"
-	"github.com/jarrod-lowe/jmail-core/internal/kernel/labels"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/lists"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/searchindex"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
 	"golang.org/x/sync/errgroup"
 )
 
+// depth is how much a search looks at.
+type depth struct {
+	messages int // of each list, and of both together
+	vectors  int // for so many messages, as each has several
+	lookup   int // vectors, for a lookup. AWS's own order changes with the number, so this isn't a page size
+}
+
+var (
+	usual = depth{messages: 100, vectors: 300, lookup: 50}  // as in the search trial
+	deep  = depth{messages: 300, vectors: 600, lookup: 150} // when many of them are to be dropped afterwards. Nobody has measured it
+)
+
 const (
-	maxMessages = 100 // of each list, and of both together. It is also the most rows that one read takes
-	maxVectors  = 300 // for maxMessages, as a message has several
-	maxLookup   = 50  // vectors, as in the search trial. AWS's own order changes with the number, so this isn't a page size
-	maxThreads  = 50
-	maxShown    = 10 // messages of a thread
+	maxThreads = 50
+	maxShown   = 10 // messages of a thread
 
 	// How long the model may take, retries included. Without its vector, a search is by words alone.
 	embedTime = 3 * time.Second
@@ -46,6 +54,8 @@ type Found struct {
 	// The search looked at all that fits the filter from then on, and may have missed some from before. Zero if it looked at
 	// all there is, and if nobody knows.
 	BackTo time.Time
+	// Too many messages are in threads that fit, so threads that don't were dropped afterwards, and some that do may be missed.
+	Incomplete bool
 }
 
 // Thread is a thread that was found.
@@ -65,53 +75,76 @@ type Search struct {
 	Index   searchindex.Searcher
 }
 
-// Run looks for a text among the messages that fit a filter, whose times are whole seconds. With no text, it lists those of
-// the filter's senders, so there have to be some. Nothing that it logs, and no error, has any of the text or the filter.
-func (s Search) Run(ctx context.Context, text string, filter searchindex.Filter) (Found, error) {
+// Run looks for a text among the messages that fit a filter, whose times are whole seconds, in threads that are as wanted. With
+// no text, it lists those of the filter's senders, so there have to be some. Nothing that it logs, and no error, has any of the
+// text or the filter.
+func (s Search) Run(ctx context.Context, text string, filter searchindex.Filter, wanted Wanted) (Found, error) {
 	if text == "" {
-		return s.list(ctx, filter)
+		return s.list(ctx, filter, wanted)
 	}
-	messages, found, err := s.messages(ctx, text, filter)
+	if wanted.isEmpty() {
+		return s.find(ctx, text, filter, wanted, usual)
+	}
+	named, all, err := s.named(ctx, filter, wanted)
 	if err != nil {
 		return Found{}, err
 	}
-	found.Threads, err = s.threads(ctx, messages[:min(len(messages), maxMessages)])
+	if all {
+		return s.among(ctx, text, filter, wanted, named)
+	}
+	found, err := s.find(ctx, text, filter, wanted, deep)
+	found.Incomplete, found.BackTo = true, time.Time{} // as there is no time from when on it has all that fits
+	return found, err
+}
+
+// find searches among all messages that fit the filter, and drops the threads that aren't as wanted.
+func (s Search) find(ctx context.Context, text string, filter searchindex.Filter, wanted Wanted, much depth) (Found, error) {
+	messages, found, err := s.messages(ctx, text, filter, much)
+	if err != nil {
+		return Found{}, err
+	}
+	found.Threads, err = s.threads(ctx, messages[:min(len(messages), much.messages)], wanted)
 	return found, err
 }
 
 // messages gives the messages that were found, the best first, and all but the threads of what the search found.
-func (s Search) messages(ctx context.Context, text string, filter searchindex.Filter) (found []searchindex.Found, about Found, err error) {
+func (s Search) messages(ctx context.Context, text string, filter searchindex.Filter, much depth) (found []searchindex.Found, about Found, err error) {
 	if isLookup(text) {
-		vector := s.vector(ctx, text)
-		if vector == nil {
-			found, err = s.Index.ByWords(ctx, text, maxLookup, filter)
-		} else {
-			found, err = s.Index.ByBoth(ctx, text, vector, maxLookup, filter)
-		}
-		return found, Found{ByMeaning: vector != nil}, err
+		return s.lookup(ctx, text, filter, much.lookup)
 	}
 	var words, meaning []searchindex.Found
 	group, ctx := errgroup.WithContext(ctx)
 	group.Go(func() (err error) {
-		words, err = s.Index.ByWords(ctx, text, maxMessages, filter)
+		words, err = s.Index.ByWords(ctx, text, much.messages, filter)
 		return err
 	})
 	group.Go(func() (err error) {
-		meaning, about, err = s.byMeaning(ctx, text, filter)
+		meaning, about, err = s.byMeaning(ctx, text, filter, much.vectors)
 		return err
 	})
 	err = group.Wait()
-	return merge(words, meaning[:min(len(meaning), maxMessages)]), about, err
+	return merge(words, meaning[:min(len(meaning), much.messages)]), about, err
+}
+
+// lookup is one search of both kinds, which AWS merges, for up to this many vectors.
+func (s Search) lookup(ctx context.Context, text string, filter searchindex.Filter, vectors int) (found []searchindex.Found, about Found, err error) {
+	vector := s.vector(ctx, text)
+	if vector == nil {
+		found, err = s.Index.ByWords(ctx, text, vectors, filter)
+	} else {
+		found, err = s.Index.ByBoth(ctx, text, vector, vectors, filter)
+	}
+	return found, Found{ByMeaning: vector != nil}, err
 }
 
 // byMeaning gives the nearest messages, the nearest first. With a filter, it looks in several windows of time.
-func (s Search) byMeaning(ctx context.Context, text string, filter searchindex.Filter) (found []searchindex.Found, about Found, err error) {
+func (s Search) byMeaning(ctx context.Context, text string, filter searchindex.Filter, vectors int) (found []searchindex.Found, about Found, err error) {
 	if filter.IsEmpty() { // AWS leaves none out then
 		vector := s.vector(ctx, text)
 		if vector == nil {
 			return nil, Found{}, nil
 		}
-		found, err = s.Index.ByMeaning(ctx, vector, maxVectors, filter)
+		found, err = s.Index.ByMeaning(ctx, vector, vectors, filter)
 		return found, Found{ByMeaning: true}, err
 	}
 	var vector []float32
@@ -169,13 +202,13 @@ func merge(words, meaning []searchindex.Found) []searchindex.Found {
 }
 
 // threads gives the threads of messages, as they are now, each where its best message is. It leaves out what is gone, and what
-// is in trash or spam. The index knows of neither.
-func (s Search) threads(ctx context.Context, messages []searchindex.Found) ([]Thread, error) {
+// isn't as wanted. The index knows of neither.
+func (s Search) threads(ctx context.Context, messages []searchindex.Found, wanted Wanted) ([]Thread, error) {
 	keys := make([]rows.Item, len(messages))
 	for i, m := range messages {
 		keys[i] = rows.MessageKey(s.Account, m.Message)
 	}
-	found, err := rows.ReadBatch(ctx, s.Rows, s.Table, keys, []string{rows.PK, "thread"})
+	found, err := rows.ReadAll(ctx, s.Rows, s.Table, keys, []string{rows.PK, "thread"})
 	if err != nil {
 		return nil, fmt.Errorf("the messages that were found: %w", err)
 	}
@@ -205,7 +238,7 @@ func (s Search) threads(ctx context.Context, messages []searchindex.Found) ([]Th
 	for i, t := range all {
 		ids[i] = t.ID
 	}
-	shown, err := s.shown(ctx, ids)
+	shown, err := s.shown(ctx, ids, wanted)
 	if err != nil {
 		return nil, err
 	}
@@ -216,13 +249,13 @@ func (s Search) threads(ctx context.Context, messages []searchindex.Found) ([]Th
 	return all[:min(len(all), maxThreads)], nil
 }
 
-// shown gives up to 100 threads as they are now, by their ID. It leaves out what is gone, and what is in trash or spam.
-func (s Search) shown(ctx context.Context, ids []string) (map[string]lists.Thread, error) {
+// shown gives threads as they are now, by their ID. It leaves out what is gone, and what isn't as wanted.
+func (s Search) shown(ctx context.Context, ids []string, wanted Wanted) (map[string]lists.Thread, error) {
 	keys := make([]rows.Item, len(ids))
 	for i, id := range ids {
 		keys[i] = rows.ThreadKey(s.Account, id)
 	}
-	found, err := rows.ReadBatch(ctx, s.Rows, s.Table, keys, lists.Shown)
+	found, err := rows.ReadAll(ctx, s.Rows, s.Table, keys, lists.Shown)
 	if err != nil {
 		return nil, fmt.Errorf("the threads that were found: %w", err)
 	}
@@ -232,8 +265,7 @@ func (s Search) shown(ctx context.Context, ids []string) (map[string]lists.Threa
 		if err != nil {
 			return nil, err
 		}
-		// One that is in no list has no place.
-		if thread.Place != "" && thread.Place != labels.Trash && thread.Place != labels.Spam {
+		if wanted.has(thread) {
 			all[thread.ID] = thread
 		}
 	}

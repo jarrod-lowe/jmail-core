@@ -2,7 +2,6 @@ package searchindex
 
 import (
 	"fmt"
-	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -46,6 +45,8 @@ func TestFilters(t *testing.T) {
 		"before":                  {Filter{Before: after(1)}, "m0"},
 		"a time":                  {Filter{Since: after(1), Before: after(3)}, "m1 m2"},
 		"a sender within a time":  {Filter{From: []contract.Address{from("sam")}, Since: after(1), Before: after(3)}, "m2"},
+		"messages":                {Filter{Messages: []string{"m0", "m2", "m9"}}, "m0 m2"},
+		"all":                     {Filter{Messages: []string{"m0", "m1", "m2"}, From: []contract.Address{from("sam")}, Since: after(1), Before: after(3)}, "m2"},
 		"a sender and a late end": {Filter{From: []contract.Address{from("sam")}, Before: after(9)}, "m0 m2"},
 	} {
 		if c.filter.IsEmpty() != (name == "none") {
@@ -76,7 +77,7 @@ func TestDistances(t *testing.T) {
 	if err != nil || len(found) != 1 || found[0].Distance <= 0 {
 		t.Errorf("it found %v, with the error %v", found, err)
 	}
-	if found, err = searcher(fake, "en").ByWords(t.Context(), "budget", 10, Filter{}); err != nil || !reflect.DeepEqual(found, []Found{{Message: "m1", Words: true}}) {
+	if found, err = searcher(fake, "en").ByWords(t.Context(), "budget", 10, Filter{}); err != nil || len(found) != 1 || found[0].Distance != 0 {
 		t.Errorf("by words it found %v, with the error %v", found, err)
 	}
 }
