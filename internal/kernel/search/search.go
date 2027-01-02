@@ -54,7 +54,8 @@ type Found struct {
 	// The search looked at all that fits the filter from then on, and may have missed some from before. Zero if it looked at
 	// all there is, and if nobody knows.
 	BackTo time.Time
-	// Too many messages are in threads that fit, so threads that don't were dropped afterwards, and some that do may be missed.
+	// Too many messages are in threads that fit, and too many of those are from the senders, if the filter has any. So threads that
+	// don't fit were dropped afterwards, and some that do may be missed.
 	Incomplete bool
 	// Whether the best messages are in the order of the second model, or nil if that wasn't asked.
 	Reranked *bool
@@ -91,6 +92,9 @@ func (s Search) Run(ctx context.Context, text string, filter searchindex.Filter,
 		return s.find(ctx, text, filter, wanted, usual)
 	}
 	named, all, err := s.named(ctx, filter, wanted)
+	if err == nil && !all && len(filter.From) > 0 { // second, as not all mail may have the rows that this goes by
+		named, all, err = s.ofSenders(ctx, filter, wanted)
+	}
 	if err != nil {
 		return Found{}, err
 	}
