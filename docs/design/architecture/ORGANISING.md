@@ -231,8 +231,10 @@ a message is on its thread's row until it is marked done.**
   open messages.
 - **Adding one while moving a thread is two calls,** and either is fine without the other.
 
-**Private messages never change a thread's date, preview or read state,** unless the thread holds nothing else. So
-adding a note to an old thread doesn't bring it to the top of a list (proposed).
+**Private messages that you write never change a thread's date, subject, preview or read state,** unless the thread holds
+nothing else (the owner, 2027-01-02). So adding a note to an old thread doesn't bring it to the top of a list. When another
+message joins a thread of only notes, the list shows that one, even if it is older. A private message that came in, such as an
+article from a feed, counts like any other.
 
 ## Contacts
 
