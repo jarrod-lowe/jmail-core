@@ -3,14 +3,19 @@ package search
 import (
 	"cmp"
 	"context"
+	"errors"
+	"fmt"
 	"slices"
+	"strconv"
 	"sync/atomic"
 	"time"
 
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/labels"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/lists"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/searchindex"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/threads"
+	"github.com/jarrod-lowe/jmail-core/internal/rows"
 	"golang.org/x/sync/errgroup"
 )
 
@@ -63,9 +68,15 @@ func (w Wanted) lists() (ways [][]string) {
 	return ways
 }
 
-// named gives the IDs of all messages in threads that are as wanted, and in the time of the filter. All is false, and there are
-// none, if there are too many of them, or too many threads to look at.
-func (s Search) named(ctx context.Context, filter searchindex.Filter, wanted Wanted) (ids []string, all bool, err error) {
+// message is one that a search names.
+type message struct {
+	id      string
+	vectors int64
+}
+
+// named gives all messages in threads that are as wanted, and in the time of the filter. All is false, and there are none, if
+// there are too many of them or of their vectors, or too many threads to look at.
+func (s Search) named(ctx context.Context, filter searchindex.Filter, wanted Wanted) (messages []message, all bool, err error) {
 	candidates, all, err := s.fewest(ctx, filter.Since, wanted.lists())
 	if err != nil || !all {
 		return nil, false, err
@@ -91,14 +102,14 @@ func (s Search) named(ctx context.Context, filter searchindex.Filter, wanted Wan
 	}
 	found := make([][]string, len(fit))
 	var total atomic.Int64
-	group, ctx := errgroup.WithContext(ctx)
+	group, each := errgroup.WithContext(ctx)
 	group.SetLimit(atOnce)
 	for i, id := range fit {
 		group.Go(func() (err error) {
 			if total.Load() > maxNamed {
 				return nil
 			}
-			found[i], err = threads.MessageIDs(ctx, s.Rows, s.Table, s.Account, id, filter.Since, filter.Before, maxNamed+1)
+			found[i], err = threads.MessageIDs(each, s.Rows, s.Table, s.Account, id, filter.Since, filter.Before, maxNamed+1)
 			total.Add(int64(len(found[i])))
 			return err
 		})
@@ -106,7 +117,56 @@ func (s Search) named(ctx context.Context, filter searchindex.Filter, wanted Wan
 	if err := group.Wait(); err != nil || total.Load() > maxNamed {
 		return nil, false, err
 	}
-	return slices.Concat(found...), true, nil
+	messages, err = s.sized(ctx, slices.Concat(found...))
+	var vectors int64
+	for _, m := range messages {
+		vectors += m.vectors
+	}
+	if err != nil || vectors > inWindows {
+		return nil, false, err
+	}
+	return messages, true, nil
+}
+
+// sized reads how many vectors each message has.
+func (s Search) sized(ctx context.Context, ids []string) ([]message, error) {
+	keys := make([]rows.Item, len(ids))
+	for i, id := range ids {
+		keys[i] = rows.MessageKey(s.Account, id)
+	}
+	found, err := rows.ReadAll(ctx, s.Rows, s.Table, keys, []string{rows.PK, "vectors"})
+	if err != nil {
+		return nil, fmt.Errorf("the messages to search: %w", err)
+	}
+	vectors := map[string]int64{}
+	for _, row := range found {
+		if count, ok := row["vectors"].(*types.AttributeValueMemberN); ok {
+			if vectors[text(row[rows.PK])], err = strconv.ParseInt(count.Value, 10, 64); err != nil {
+				return nil, errors.New("a message has no number of vectors")
+			}
+		}
+	}
+	messages := make([]message, len(ids))
+	for i, id := range ids {
+		messages[i] = message{id, max(vectors[text(keys[i][rows.PK])], 1)} // mail from before they were counted has no number
+	}
+	return messages, nil
+}
+
+// grouped splits messages so that a search by meaning that names one group misses none: it has up to 100 vectors, or only one
+// message.
+func grouped(messages []message) (groups [][]string) {
+	messages = slices.Clone(messages)
+	slices.SortStableFunc(messages, func(a, b message) int { return cmp.Compare(b.vectors, a.vectors) }) // it takes fewer groups then
+	var now int64
+	for _, m := range messages {
+		if last := len(groups) - 1; last >= 0 && now+m.vectors <= inWindow && len(groups[last]) < inGroup {
+			groups[last], now = append(groups[last], m.id), now+m.vectors
+		} else {
+			groups, now = append(groups, []string{m.id}), m.vectors
+		}
+	}
+	return groups
 }
 
 // fewest reads which threads are in the lists of each way, and gives those of the way with the fewest, each once. Their last
@@ -141,23 +201,31 @@ func (s Search) fewest(ctx context.Context, since time.Time, ways [][]string) (i
 }
 
 // among searches only these messages, in groups, so that it misses none.
-func (s Search) among(ctx context.Context, text string, filter searchindex.Filter, wanted Wanted, named []string) (Found, error) {
+func (s Search) among(ctx context.Context, text string, filter searchindex.Filter, wanted Wanted, named []message) (Found, error) {
 	if len(named) == 0 {
 		return Found{ByMeaning: true}, nil // there is nothing that a model could help to find
 	}
-	var filters []searchindex.Filter
-	for some := range slices.Chunk(named, inGroup) {
-		part := filter
-		part.Messages = some
-		filters = append(filters, part)
+	ids := make([]string, len(named))
+	for i, m := range named {
+		ids[i] = m.id
 	}
+	with := func(groups [][]string) []searchindex.Filter {
+		filters := make([]searchindex.Filter, len(groups))
+		for i, group := range groups {
+			filters[i] = filter
+			filters[i].Messages = group
+		}
+		return filters
+	}
+	// A search by words misses none, however many vectors there are.
+	forWords, forMeaning := with(slices.Collect(slices.Chunk(ids, inGroup))), with(grouped(named))
 	var messages []searchindex.Found
 	var found Found
 	var err error
-	if len(filters) == 1 && isLookup(text) {
-		messages, found, err = s.lookup(ctx, text, filters[0], usual.lookup)
+	if len(forMeaning) == 1 && isLookup(text) {
+		messages, found, err = s.lookup(ctx, text, forMeaning[0], usual.lookup)
 	} else {
-		messages, found, err = s.inGroups(ctx, text, filters)
+		messages, found, err = s.inGroups(ctx, text, forWords, forMeaning)
 	}
 	if err != nil {
 		return Found{}, err
@@ -166,12 +234,12 @@ func (s Search) among(ctx context.Context, text string, filter searchindex.Filte
 	return found, err
 }
 
-// inGroups searches with each filter, and gives the best of all first. No message fits two of them.
-func (s Search) inGroups(ctx context.Context, text string, filters []searchindex.Filter) ([]searchindex.Found, Found, error) {
-	words, meaning := make([][]searchindex.Found, len(filters)), make([][]searchindex.Found, len(filters))
+// inGroups searches with each filter, and gives the best of all first. No message fits two of the same kind.
+func (s Search) inGroups(ctx context.Context, text string, forWords, forMeaning []searchindex.Filter) ([]searchindex.Found, Found, error) {
+	words, meaning := make([][]searchindex.Found, len(forWords)), make([][]searchindex.Found, len(forMeaning))
 	group, both := errgroup.WithContext(ctx)
 	group.SetLimit(atOnce + 1)
-	for i, filter := range filters {
+	for i, filter := range forWords {
 		group.Go(func() (err error) {
 			words[i], err = s.Index.ByWords(both, text, inGroup, filter)
 			return err
@@ -179,7 +247,7 @@ func (s Search) inGroups(ctx context.Context, text string, filters []searchindex
 	}
 	vector := s.vector(ctx, text)
 	if vector != nil {
-		for i, filter := range filters {
+		for i, filter := range forMeaning {
 			group.Go(func() (err error) {
 				meaning[i], err = s.Index.ByMeaning(both, vector, eachTime, filter)
 				return err

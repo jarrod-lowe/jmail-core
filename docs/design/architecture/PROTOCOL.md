@@ -401,7 +401,7 @@ first, with no second page. [What was agreed](../SEARCH-DESIGN.md#in-production)
 - With `from`, the `text` can be left out. Then the senders' threads are listed, newest first, with an empty `foundBy`.
 - `completeBackTo` is there if the search didn't look at everything that fits the filters: from then on, it did. To go on from there,
   search again with it as `before`. This was to be called `meaningBackTo`, and is for a list too.
-- `incomplete` is true if over 500 messages, or very many threads, fit the filters about threads. Then some that fit may be missing, and
+- `incomplete` is true if over 500 messages, fewer if they are long, or very many threads, fit the filters about threads. Then some that fit may be missing, and
   there is no `completeBackTo`.
 
 The rest is for later: `POST /search` with text, filters, `as` (threads or messages), `sort` (relevance or date) and

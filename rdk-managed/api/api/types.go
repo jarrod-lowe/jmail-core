@@ -1286,8 +1286,9 @@ type SearchResults struct {
 	// It is left out if the text has a code, an address or something in double quotes, for a search with no filters, and with
 	// `incomplete`
 	CompleteBackTo *time.Time `json:"completeBackTo,omitzero"`
-	// Always true: some threads that fit may be missing. Over 500 messages, or very many threads, fit the `places`, `labels`,
-	// `unread` and `flagged`, so threads that don't were left out of what was found. Narrower filters or times help
+	// Always true: some threads that fit may be missing. Over 500 messages, fewer if they are long, or very many threads, fit
+	// the `places`, `labels`, `unread` and `flagged`, so threads that don't were left out of what was found. Narrower
+	// filters or times help
 	Incomplete *bool `json:"incomplete,omitzero"`
 }
 

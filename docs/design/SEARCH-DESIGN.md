@@ -304,14 +304,15 @@ These are about the thread, and the index has none of them. So core looks up whi
   the places.
 - **Core reads which threads each list has,** and takes the shortest that will do. It reads those threads, and keeps the ones that fit
   everything. Then it reads which messages they have in the time. All of these reads are consistent, so a change counts at once.
-- **Up to 500 messages are named in the search, 50 in each query,** together with the sender and the times. So none is left out, and
+- **Up to 500 messages are named in the search, up to 50 in each query,** together with the sender and the times. So none is left out, and
   there is no `completeBackTo`. If there are none, there is no query and nothing is asked of the model.
   - What is found by meaning is merged by distance. What is found by words is merged by the sum of the scores of its fields. AWS
     doesn't say how it orders them itself, so that is **still to be compared with AWS's own order**.
   - A lookup of up to 50 messages is one query, as always. With more, AWS can't merge the groups, so what has the words comes first, and
     then the rest by meaning.
-  - A message with very many vectors can still hide another of its group, as in a window.
-- **With over 500, core searches as if without these filters, and drops what doesn't fit.** It looks at 300 messages instead of 100,
+  - By meaning, a query names messages that have up to 100 vectors between them, or one message with more, as more could hide some.
+    Core reads each message's number of vectors for that.
+- **With over 500, or over 3,000 vectors, core searches as if without these filters, and drops what doesn't fit.** It looks at 300 messages instead of 100,
   and at 150 vectors for a lookup, and the reply says `incomplete`, without `completeBackTo`. The same goes if even the shortest list has
   over 1,000 threads. Only `since` makes a list shorter, as a thread with a late message can have early ones too.
 - **With no text, the list of a sender's threads leaves out those that don't fit.** It misses none, so it is never `incomplete`.

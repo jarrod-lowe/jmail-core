@@ -4489,7 +4489,7 @@
             "type": "string"
           },
           "incomplete": {
-            "description": "Always true: some threads that fit may be missing. Over 500 messages, or very many threads, fit the `places`, `labels`,\n`unread` and `flagged`, so threads that don't were left out of what was found. Narrower filters or times help\n",
+            "description": "Always true: some threads that fit may be missing. Over 500 messages, fewer if they are long, or very many threads, fit\nthe `places`, `labels`, `unread` and `flagged`, so threads that don't were left out of what was found. Narrower\nfilters or times help\n",
             "enum": [
               true
             ],

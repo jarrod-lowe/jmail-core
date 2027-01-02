@@ -2336,8 +2336,9 @@ components:
         incomplete:
           type: boolean
           description: |
-            Always true: some threads that fit may be missing. Over 500 messages, or very many threads, fit the `places`, `labels`,
-            `unread` and `flagged`, so threads that don't were left out of what was found. Narrower filters or times help
+            Always true: some threads that fit may be missing. Over 500 messages, fewer if they are long, or very many threads, fit
+            the `places`, `labels`, `unread` and `flagged`, so threads that don't were left out of what was found. Narrower
+            filters or times help
           enum: [true]
           examples: [true]
     SearchResult:

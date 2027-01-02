@@ -263,6 +263,47 @@ func TestManyMessagesToName(t *testing.T) {
 	}
 }
 
+// Messages with many vectors are in more groups, so that none hides another. With too many vectors, not all are searched.
+func TestLongMessagesToName(t *testing.T) {
+	w := newWorld(t)
+	thread, ids := w.longThread("lb_1", 50)
+	vectors := func(id string, n int64) {
+		t.Helper()
+		key := rows.MessageKey("a1", id)
+		row := maps.Clone(key)
+		row["thread"], row["vectors"] = rows.Text(thread), rows.Number(n)
+		if err := rows.PutAll(t.Context(), w.search.Rows, threadstest.Table, []rows.Item{row}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	near := slices.Repeat([]float64{0.2}, 7)
+	for i, id := range ids {
+		if i == 30 {
+			w.index(id, "tiles", roof, 0.2, 0.2, 0.2, 1, 0.2, 0.2, 0.2) // the nearest, and the first that AWS would leave out
+		} else {
+			w.index(id, "tiles", roof, near...)
+		}
+		vectors(id, 7)
+	}
+	wanted := Wanted{Labels: []string{"lb_1"}}
+	found := w.runWanted(roof, searchindex.Filter{}, wanted)
+	if got := shown(found); len(got) != 1 || !strings.HasPrefix(got[0], thread+" M "+ids[30]+",") || found.Incomplete {
+		t.Errorf("it found %v: %+v", got, found)
+	}
+	if n := len(w.queries()); n != 1+4 { // 14 messages have 98 vectors
+		t.Errorf("there are %d searches", n)
+	}
+
+	vectors(ids[0], inWindows-49*7)
+	if found := w.runWanted(roof, searchindex.Filter{}, wanted); found.Incomplete {
+		t.Error("it is incomplete with as many vectors as it can search")
+	}
+	vectors(ids[0], inWindows-49*7+1)
+	if found := w.runWanted(roof, searchindex.Filter{}, wanted); !found.Incomplete {
+		t.Error("it isn't incomplete with too many vectors")
+	}
+}
+
 // With very many threads in a list, another that is short will do, and then none is left out.
 func TestTheShortestList(t *testing.T) {
 	w := newWorld(t)
