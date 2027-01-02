@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -21,9 +22,12 @@ func TestUntilAnswered(t *testing.T) {
 		"always dropped":               {9, http.StatusOK, 3, false},
 	} {
 		t.Run(name, func(t *testing.T) {
+			var busy sync.Mutex // the server answers each attempt at a time of its own
 			asked, said, got := 0, 0, ""
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				body, _ := io.ReadAll(r.Body)
+				busy.Lock()
+				defer busy.Unlock()
 				asked, got = asked+1, string(body)
 				if asked <= tc.drops {
 					panic(http.ErrAbortHandler) // closes the connection without an answer
@@ -49,6 +53,8 @@ func TestUntilAnswered(t *testing.T) {
 			} else if strings.Contains(err.Error(), "secret") {
 				t.Error("it shows the link")
 			}
+			busy.Lock()
+			defer busy.Unlock()
 			if (err == nil) != tc.answered || asked != tc.asked || said != tc.asked-1 || got != upload {
 				t.Errorf("answered: %v, asked %d times, said so %d times, and the last body was %q", err == nil, asked, said, got)
 			}
