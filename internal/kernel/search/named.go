@@ -20,7 +20,8 @@ import (
 )
 
 // The index doesn't have a thread's place, its labels or whether it is unseen. So a search that goes by those looks up the
-// messages of such threads first, and names them. "Filters" in SEARCH-DESIGN.md says what it does if there are too many.
+// messages of such threads first, and names them. If there are too many, those of the filter's senders may be
+// few enough. "Filters" in SEARCH-DESIGN.md says more.
 const (
 	maxNamed  = 500  // messages
 	maxListed = 1000 // threads, whose rows are read to see whether they are as wanted
@@ -129,6 +130,35 @@ func (s Search) named(ctx context.Context, filter searchindex.Filter, wanted Wan
 	}
 	if err != nil || vectors > inWindows {
 		return nil, false, err
+	}
+	return messages, true, nil
+}
+
+// ofSenders gives all messages that are from the filter's senders and in its time, in threads that are as wanted. All is false,
+// and there are none, if there are too many of them or of their vectors, or too many from the senders to read. It can't know of
+// mail from before there were rows for each address.
+func (s Search) ofSenders(ctx context.Context, filter searchindex.Filter, wanted Wanted) (messages []message, all bool, err error) {
+	from := s.newest(filter)
+	known := map[string]lists.Thread{} // with no ID if it isn't as wanted
+	var vectors int64
+	for more := true; more; {
+		taken, err := from.take(ctx, atATime)
+		if err != nil || !from.backTo.IsZero() {
+			return nil, false, err
+		}
+		more = len(taken) == atATime
+		if err := s.look(ctx, taken, wanted, known); err != nil {
+			return nil, false, err
+		}
+		for _, m := range taken {
+			if known[m.Thread].ID != "" {
+				messages = append(messages, message{m.ID, max(m.Vectors, 1)})
+				vectors += max(m.Vectors, 1)
+			}
+		}
+		if len(messages) > maxNamed || vectors > inWindows {
+			return nil, false, nil
+		}
 	}
 	return messages, true, nil
 }

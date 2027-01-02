@@ -1,7 +1,7 @@
 {
   "type": "sampleNote",
   "contractVersion": 1,
-  "icon": "message",
+  "icon": "pen",
   "tone": "private",
   "audience": "account",
   "summarise": false,

@@ -202,6 +202,20 @@ func (w *world) queries() (all []map[string]any) {
 	return all
 }
 
+// messagesIn gives those that a query names.
+func messagesIn(body map[string]any) (ids []string) {
+	filter, _ := body["filter"].(map[string]any)
+	parts, _ := filter["$and"].([]any)
+	for _, part := range parts {
+		if of, ok := part.(map[string]any)["msg"].(map[string]any); ok {
+			for _, id := range of["$in"].([]any) {
+				ids = append(ids, fmt.Sprint(id))
+			}
+		}
+	}
+	return ids
+}
+
 // 500 messages are all named, 50 in each search. One more, and they are looked for among all others.
 func TestManyMessagesToName(t *testing.T) {
 	w := newWorld(t)
@@ -224,16 +238,12 @@ func TestManyMessagesToName(t *testing.T) {
 	}
 	named := map[string]int{}
 	for _, body := range asked {
-		for _, part := range body["filter"].(map[string]any)["$and"].([]any) {
-			if of, ok := part.(map[string]any)["msg"].(map[string]any); ok {
-				list := of["$in"].([]any)
-				if len(list) != 50 {
-					t.Errorf("a search names %d messages", len(list))
-				}
-				for _, id := range list {
-					named[fmt.Sprint(id)]++
-				}
-			}
+		list := messagesIn(body)
+		if len(list) != 50 {
+			t.Errorf("a search names %d messages", len(list))
+		}
+		for _, id := range list {
+			named[id]++
 		}
 	}
 	if len(named) != 500 || named[ids[0]] != 2 {
@@ -336,19 +346,25 @@ func TestFew(t *testing.T) {
 	}
 }
 
+// crowd puts more threads in a list than are looked at, if it has one already. There is nothing else of them.
+func (w *world) crowd(list string) {
+	w.t.Helper()
+	var some []rows.Item
+	for i := range maxListed {
+		some = append(some, rows.ThreadInList("a1", list, threadstest.ID(i), late))
+	}
+	if err := rows.PutAll(w.t.Context(), w.search.Rows, threadstest.Table, some); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
 // With very many threads in a list, another that is short will do, and then none is left out.
 func TestTheShortestList(t *testing.T) {
 	w := newWorld(t)
 	message, thread := w.store()
 	w.be(thread, "inbox", "lb_1")
 	w.index(message, roof, roof, 1)
-	var some []rows.Item
-	for i := range maxListed {
-		some = append(some, rows.ThreadInList("a1", "inbox", threadstest.ID(i), late))
-	}
-	if err := rows.PutAll(t.Context(), w.search.Rows, threadstest.Table, some); err != nil {
-		t.Fatal(err)
-	}
+	w.crowd("inbox")
 	for name, c := range map[string]struct {
 		wanted     Wanted
 		incomplete bool
@@ -398,6 +414,190 @@ func TestNamedThatFails(t *testing.T) {
 		fail(w, thread)
 		if found, _, err := w.runAll(roof, searchindex.Filter{}, Wanted{Labels: []string{"lb_1"}}); err == nil {
 			t.Errorf("%s: there is no error, and it found %v", name, shown(found))
+		}
+	}
+}
+
+// With too many messages in threads that fit, those of the sender are named instead, if they aren't too many.
+func TestASenderAmongTooManyMessages(t *testing.T) {
+	w := newWorld(t)
+	crowded, _ := w.longThread("lb_1", 501) // in the inbox and unseen, and it fits all that is asked for here
+	w.be(crowded, "inbox", "lb_2")
+	minute := func(n int) time.Time { return late.Add(time.Duration(n) * time.Minute) }
+	names := map[string]string{} // of each message
+	store := func(name string, at int, from ...string) string {
+		stored := w.storeFrom(minute(at), from...)
+		w.from(from[0], stored.MessageID, minute(at), 0.5, 1)
+		names[stored.MessageID] = name
+		return stored.ThreadID
+	}
+	store("old", -600, "kim")
+	w.be(store("both", 1, "kim", "lee"), "inbox", "lb_1", "lb_2")
+	w.be(store("desk", 2, "kim"), "desk", "lb_1")
+	w.see(store("seen", 3, "kim"))
+	w.be(store("trash", 4, "kim"), labels.Trash, "lb_1")
+	w.be(store("spam", 5, "kim"), labels.Spam, "lb_1")
+	store("new", 6, "kim")
+	store("lee's", 7, "lee")
+	store("another's", 8, "ann")
+
+	inbox := Wanted{Places: []string{"inbox"}}
+	kim, two := senders("kim"), senders("kim", "lee")
+	since, before := kim, kim
+	since.Since, before.Before = minute(-599), minute(6)
+	for name, c := range map[string]struct {
+		filter searchindex.Filter
+		wanted Wanted
+		want   string
+	}{
+		"a place":             {kim, inbox, "both new old seen"},
+		"two senders":         {two, inbox, "both lee's new old seen"},
+		"trash and another":   {kim, Wanted{Places: []string{"inbox", "trash"}}, "both new old seen trash"},
+		"a label":             {kim, Wanted{Labels: []string{"lb_1"}}, "both desk"},
+		"two labels":          {kim, Wanted{Labels: []string{"lb_1", "lb_2"}}, "both"},
+		"unseen":              {kim, Wanted{Unseen: true}, "both desk new old"},
+		"a place, and unseen": {kim, Wanted{Places: []string{"inbox"}, Unseen: true}, "both new old"},
+		"since":               {since, inbox, "both new seen"},
+		"before":              {before, inbox, "both old seen"},
+		"a sender of nothing": {senders("nobody"), inbox, ""},
+	} {
+		for _, text := range []string{"made tiles", `"tiles"`} {
+			had := len(w.queries())
+			found := w.runWanted(text, c.filter, c.wanted)
+			var got []string
+			for _, thread := range found.Threads {
+				for _, id := range thread.Messages {
+					got = append(got, names[id])
+				}
+			}
+			slices.Sort(got)
+			if strings.Join(got, " ") != c.want || found.Incomplete || !found.BackTo.IsZero() || !found.ByMeaning {
+				t.Errorf("%s, by %s: it found %q, not %q: %+v", name, text, got, c.want, found)
+			}
+			for _, body := range w.queries()[had:] {
+				if ids := messagesIn(body); len(ids) == 0 || len(slices.Compact(slices.Sorted(slices.Values(ids)))) != len(ids) {
+					t.Errorf("%s, by %s: a search names %v", name, text, ids)
+				}
+			}
+		}
+	}
+	if found := w.runWanted("made tiles", searchindex.Filter{}, inbox); !found.Incomplete {
+		t.Error("with no sender it isn't incomplete")
+	}
+}
+
+// Of a sender with many messages, only those in threads that fit count, up to 500 of them.
+func TestASenderWithManyMessages(t *testing.T) {
+	w := newWorld(t)
+	w.storeFrom(late, "ann") // so that the inbox has one thread more than it puts there
+	w.crowd("inbox")
+	fits, trash := threadstest.ID(5000), threadstest.ID(5001)
+	// 990 messages, a second apart: 501 that fit, and the others older, but for the last, which fits too.
+	ids := w.copies(w.storeFrom(late.Add(-time.Hour), "kim"), late, 990, func(i int) string {
+		if i < 501 || i == 989 {
+			return fits
+		}
+		return trash
+	})
+	w.move(trash, labels.Trash)
+	at := func(i int) time.Time { return late.Add(-time.Duration(i+1) * time.Second) }
+	w.from("sam", ids[989], at(989), 1, 1)
+	w.from("sam", ids[500], at(500), 0.5, 1)
+	inbox := Wanted{Places: []string{"inbox"}}
+	for name, c := range map[string]struct {
+		since, before int // the last and the first that are in the time
+		want          string
+		incomplete    bool
+	}{
+		"few that fit":             {989, 499, ids[989] + "," + ids[500], false},
+		"500 that fit":             {989, 2, ids[989] + "," + ids[500], false},
+		"501 that fit":             {989, 1, ids[989] + "," + ids[500], true},
+		"500 of them, and no more": {500, 1, ids[500], false},
+	} {
+		filter := senders("sam")
+		filter.Since, filter.Before = at(c.since), at(c.before-1)
+		found := w.runWanted(roof, filter, inbox)
+		if want := []string{fits + " M " + c.want}; !reflect.DeepEqual(shown(found), want) || found.Incomplete != c.incomplete || !found.BackTo.IsZero() {
+			t.Errorf("%s: it found %v, not %v: %+v", name, shown(found), want, found)
+		}
+	}
+}
+
+// Of a sender with very many messages, not all are read, so some that fit may be missed, however few do.
+func TestASenderWithTooManyToRead(t *testing.T) {
+	w := newWorld(t)
+	w.storeFrom(late, "ann")
+	w.crowd("inbox")
+	fits, trash := threadstest.ID(5000), threadstest.ID(5001)
+	ids := w.copies(w.storeFrom(late.Add(-time.Hour), "kim"), late, 1030, func(i int) string {
+		if i == 0 {
+			return fits
+		}
+		return trash
+	})
+	w.move(trash, labels.Trash)
+	w.from("sam", ids[0], late.Add(-time.Second), 1, 1)
+	for name, c := range map[string]struct {
+		since      time.Time
+		incomplete bool
+	}{
+		"just all read": {late.Add(-999 * time.Second), false},
+		"more":          {time.Time{}, true},
+	} {
+		filter := senders("sam")
+		filter.Since = c.since
+		found := w.runWanted(roof, filter, Wanted{Places: []string{"inbox"}})
+		if want := []string{fits + " M " + ids[0]}; !reflect.DeepEqual(shown(found), want) || found.Incomplete != c.incomplete || !found.BackTo.IsZero() {
+			t.Errorf("%s: it found %v, not %v: %+v", name, shown(found), want, found)
+		}
+	}
+}
+
+// The vectors that the address rows count are as many as can be searched, or too many. A message with none counts as one.
+func TestASenderWithLongMessages(t *testing.T) {
+	w := newWorld(t)
+	w.storeFrom(late, "ann")
+	w.crowd("inbox")
+	fits := threadstest.ID(5000)
+	ids := w.copies(w.storeFrom(late.Add(-time.Hour), "kim"), late, 3, func(int) string { return fits })
+	w.from("sam", ids[2], late.Add(-3*time.Second), 1, 1)
+	w.count("sam", ids[0], late.Add(-time.Second), 0)
+	for vectors, incomplete := range map[int]bool{inWindows - 2: false, inWindows - 1: true} {
+		w.count("sam", ids[1], late.Add(-2*time.Second), vectors)
+		found := w.runWanted(roof, senders("sam"), Wanted{Places: []string{"inbox"}})
+		if want := []string{fits + " M " + ids[2]}; !reflect.DeepEqual(shown(found), want) || found.Incomplete != incomplete {
+			t.Errorf("with %d vectors it found %v, not %v: %+v", vectors, shown(found), want, found)
+		}
+	}
+}
+
+// Mail from before there were address rows is still found if the place has few messages, so the place comes first.
+func TestASenderWithNoAddressRows(t *testing.T) {
+	w := newWorld(t)
+	stored := w.storeFrom(late, "kim")
+	w.from("sam", stored.MessageID, late, 1, 1) // the index says that it is from sam, and no address row of the message does
+	inbox := Wanted{Places: []string{"inbox"}}
+	if found := w.runWanted(roof, senders("sam"), inbox); len(found.Threads) != 1 || found.Incomplete {
+		t.Errorf("it found %v: %+v", shown(found), found)
+	}
+}
+
+func TestASenderThatFails(t *testing.T) {
+	for name, fail := range map[string]func(*world, string){
+		"an address row": func(w *world, _ string) {
+			w.Put(rows.Item{rows.PK: rows.Text(rows.AddressPartition("a1", "madeup", sam("sam").Value)), rows.SK: rows.Text("0")})
+		},
+		"a broken thread": func(w *world, thread string) { w.Put(rows.ThreadKey("a1", thread)) },
+	} {
+		w := newWorld(t)
+		thread := w.storeFrom(late, "sam").ThreadID
+		w.crowd("inbox")
+		fail(w, thread)
+		if _, all, err := w.search.ofSenders(t.Context(), senders("sam"), Wanted{Places: []string{"inbox"}}); err == nil || all {
+			t.Errorf("%s: there is no error, or it has all", name)
+		}
+		if _, _, err := w.runAll(roof, senders("sam"), Wanted{Places: []string{"inbox"}}); err == nil {
+			t.Errorf("%s: a search has no error", name)
 		}
 	}
 }

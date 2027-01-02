@@ -10,11 +10,11 @@ import (
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/searchindex"
 )
 
-// maxPages is how many pages of up to 50 messages are read for one list. Many messages can be in one thread, or in trash or
-// spam.
+// maxPages is how many pages of up to 50 messages are read for one list, or one search. Many messages can be in one
+// thread, or in trash or spam.
 const maxPages = 20
 
-// atATime is how many messages a list takes before it looks at their threads.
+// atATime is how many messages are taken before their threads are looked at.
 const atATime = 100
 
 // list gives the threads that are as wanted, with messages from the filter's senders, those with the newest such message first. It has no message

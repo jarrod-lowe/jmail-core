@@ -121,7 +121,7 @@ knows.
 
 | Field | Says | A value that a client doesn't know means |
 | --- | --- | --- |
-| `icon` | The name of a picture, from a list in `contract`: `envelope` or `message` for now | Nothing |
+| `icon` | The name of a picture, from a list in `contract`: `envelope`, `message` or `pen` for now | Nothing |
 | `tone` | What the message means, from a list in `contract`: `plain` or `private` for now | `plain` |
 | `audience` | Who can ever see it: `participants`, or `account` for [private types](#private-types) | `account` |
 | `compose` | That a user can create one, and [what the form has](#a-form-to-create-one). Absent for a type that can't, such as RSS, and for email until 0.3 | – |
