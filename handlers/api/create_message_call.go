@@ -67,7 +67,7 @@ func (h *Handler) createMessage(ctx context.Context, request api.CreateMessageRe
 		}
 		manifest, err = registry.Read(reading, dynamodb.NewFromConfig(types), h.table, request.Body.Type)
 		if errors.Is(err, registry.ErrNotRegistered) { // whoever has no such account hears of that first
-			manifest, err = contract.Manifest{}, nil
+			err = nil
 		}
 		return err
 	})
@@ -75,9 +75,6 @@ func (h *Handler) createMessage(ctx context.Context, request api.CreateMessageRe
 		return api.SavedMessage{}, err
 	}
 	written := writtenIn(request.Body.Fields)
-	if wrong := wrongIn(manifest, written); len(wrong) > 0 {
-		return api.SavedMessage{}, &notWritten{wrong}
-	}
 	writing := intake.Writing{Key: request.IdempotencyKey, User: user.ID, Subject: written.SubjectText()}
 	if written.Text != nil {
 		writing.Text = written.Text.Value
@@ -85,6 +82,10 @@ func (h *Handler) createMessage(ctx context.Context, request api.CreateMessageRe
 	if request.Body.WantedThread != nil {
 		writing.WantedThread = *request.Body.WantedThread
 	}
+	if wrong := wrongIn(manifest, written); len(wrong) > 0 {
+		writing.Refusal = &notWritten{wrong}
+	}
+	manifest.Type = request.Body.Type // for a repeat of a request from when it was there
 	stored, err := intake.New(config, adding, h.table, h.bucket, request.Acct).Save(ctx, h.listeners(config), manifest, writing)
 	if err != nil {
 		return api.SavedMessage{}, err

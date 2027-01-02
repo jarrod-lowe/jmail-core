@@ -82,6 +82,32 @@ func TestCreateMessage(t *testing.T) {
 	}
 }
 
+// The type may have registered with another form since, or be gone. What was saved stays saved.
+func TestARepeatIsNotCheckedAgain(t *testing.T) {
+	w := threadstest.New(t, "a1")
+	body := aNote("Made up", "")
+	first := savedMessage(t, w, "k", body)
+	short := madeuptype.Manifest(madeuptype.Note)
+	short.Compose.Fields[0].MaxLength = 3
+	for name, c := range map[string]struct {
+		types map[string]string
+		wrong string
+	}{
+		"a shorter form": {typesAre(t, short), `"why":"tooLong"`}, "no such type": {nil, `"why":"notThere"`},
+	} {
+		caller := newReader(t, w)
+		caller.types = c.types
+		var again calls.SavedMessage
+		reply := writes(t, caller, "a1", "k", body)
+		if err := json.Unmarshal([]byte(reply.Body), &again); err != nil || reply.Status != http.StatusOK || again.MessageId != first.MessageId {
+			t.Errorf("%s: a repeat gives %d %s", name, reply.Status, reply.Body)
+		}
+		if reply := writes(t, caller, "a1", "k2", body); reply.Status != http.StatusBadRequest || !strings.Contains(reply.Body, c.wrong) {
+			t.Errorf("%s: a new one gives %d %s", name, reply.Status, reply.Body)
+		}
+	}
+}
+
 func TestCreateMessageRefuses(t *testing.T) {
 	w := threadstest.New(t, "a1")
 	savedMessage(t, w, "used", aNote("Made up", ""))

@@ -39,13 +39,15 @@ const (
 // ErrGone is the error for a repeat of a request whose message isn't there any more.
 var ErrGone = errors.New("the message that the request made is gone")
 
-// Writing is a message that a person wrote. Whoever calls has checked it against the form of its type.
+// Writing is a message that a person wrote. Whoever calls has checked it against the form of its type, and says in Refusal what
+// came of that.
 type Writing struct {
 	Key          string // the client's own for the request
 	User         string // the ID of the person
 	WantedThread string // the ID of the thread that it is for, or empty
 	Subject      string
 	Text         string // plain
+	Refusal      error  // why no such message may be stored now, or nil. A repeat gets the one that was stored before all the same
 }
 
 // saved is what a delivery of such a message has besides.
@@ -84,6 +86,9 @@ func (i *Intake) Save(ctx context.Context, listeners commit.Listeners, of contra
 	stored, err := d.cameBefore(ctx)
 	if err != nil {
 		return Committed{}, err
+	}
+	if !stored && w.Refusal != nil {
+		return Committed{}, w.Refusal
 	}
 	content, err := d.write()
 	if err != nil {
@@ -202,6 +207,8 @@ func (d *delivery) save(ctx context.Context, tx *commit.Tx) (string, error) {
 		return d.savedBefore(message)
 	case repeat:
 		return "", ErrGone
+	case d.saved.Refusal != nil:
+		return "", d.saved.Refusal
 	}
 	thread, err := d.addMessage(ctx, tx)
 	if err != nil {
