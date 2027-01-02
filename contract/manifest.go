@@ -21,7 +21,8 @@ type Manifest struct {
 	DetailSchema    string                       `json:"detailSchema,omitempty"` // what Content.Detail follows
 	Summarise       bool                         `json:"summarise"`
 	Variables       []Variable                   `json:"variables,omitempty"` // those of the type's own, and not suspect or automatic
-	Words           map[string]map[string]string `json:"words"`               // by language tag, and then by the names in Phrases, and those of Variables
+	Compose         *Compose                     `json:"compose,omitempty"`   // nil for a type that nobody can create
+	Words           map[string]map[string]string `json:"words"`               // by language tag, and then by the names in Phrases, and those of Variables and Compose
 }
 
 // Variable is a value that a message of the type can have, for rules to use. Each message has its own in the envelope.
@@ -87,6 +88,9 @@ const (
 	PhraseName  = "name"
 	PhraseCount = "count"
 	PhraseAbout = "about" // a sentence on the type's variables. Only for a type that has any
+	// These two are only for a type with a form.
+	PhraseCreate = "create" // what starts a message, such as Write an email
+	PhraseFinish = "finish" // what saves or sends it, such as Send email
 )
 
 // PhraseVariable is the name of the phrase that is a variable's name.
@@ -98,6 +102,13 @@ func PhraseAboutVariable(key string) string { return "about.variable." + key }
 // PhraseValue is the name of the phrase that is the name of one of the values of a choice.
 func PhraseValue(key, value string) string { return PhraseVariable(key) + "." + value }
 
+// PhraseField is the name of the phrase that is what a type calls a field of its form. Core has one of the same name for
+// each, which a client uses if the type has none.
+func PhraseField(name FieldName) string { return "field." + string(name) }
+
+// PhraseAddressKind is the name of the phrase that is what a type calls a kind of address.
+func PhraseAddressKind(kind string) string { return "addressKind." + kind }
+
 // Placeholder is what a client fills in in a phrase. A plural is a number, which also picks the words, as in
 // {count, plural, one {# email} other {# emails}}. Any other is text, as in {name}.
 type Placeholder struct {
@@ -105,13 +116,15 @@ type Placeholder struct {
 	Plural bool
 }
 
-// Phrases gives a type's phrases, and the placeholders that each has in every language. A type with variables has more, without
-// placeholders: see PhraseVariable, PhraseAboutVariable and PhraseValue.
+// Phrases gives a type's phrases, and the placeholders that each has in every language. A type with variables or a form has
+// more, without placeholders: see PhraseVariable, PhraseAboutVariable, PhraseValue, PhraseField and PhraseAddressKind.
 func Phrases() map[string][]Placeholder {
 	return map[string][]Placeholder{
-		PhraseName:  nil,
-		PhraseCount: {{Name: "count", Plural: true}},
-		PhraseAbout: nil,
+		PhraseName:   nil,
+		PhraseCount:  {{Name: "count", Plural: true}},
+		PhraseAbout:  nil,
+		PhraseCreate: nil,
+		PhraseFinish: nil,
 	}
 }
 

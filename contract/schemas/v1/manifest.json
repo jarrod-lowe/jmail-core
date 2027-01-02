@@ -28,6 +28,7 @@
       "description": "The values that a message of the type can have, for rules to use. suspect and automatic aren't among them, as every type has those.",
       "type": "array", "maxItems": 20, "items": { "$ref": "#/$defs/variable" }
     },
+    "compose": { "description": "That a person can create a message of the type, and what the form for it has. Left out for a type that can't be created.", "$ref": "#/$defs/compose" },
     "words": {
       "description": "What a person reads, by language tag: a language, and maybe a script and a region. en has every phrase, and another language may leave some out.",
       "type": "object",
@@ -38,6 +39,57 @@
     }
   },
   "$defs": {
+    "compose": {
+      "type": "object",
+      "required": ["finish", "fields"],
+      "additionalProperties": false,
+      "properties": {
+        "finish": {
+          "description": "What finishing it does: core saves it, or the type sends it. Nobody outside the account gets one that is saved.",
+          "type": "string", "enum": ["save", "send"]
+        },
+        "attachments": { "description": "Whether it can have files. Left out means no.", "type": "boolean" },
+        "fields": {
+          "description": "What a person fills in, in order. No two have the same field, and text is always there.",
+          "type": "array", "maxItems": 20, "items": { "$ref": "#/$defs/field" }
+        },
+        "addressFormats": {
+          "description": "What each kind of address in the fields looks like, by kind: a format of JSON Schema, such as email or uri. A client that doesn't know the format takes any text.",
+          "type": "object", "maxProperties": 20,
+          "propertyNames": { "$ref": "#/$defs/name" },
+          "additionalProperties": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,31}$" }
+        }
+      }
+    },
+    "field": {
+      "type": "object",
+      "required": ["field", "kind"],
+      "additionalProperties": false,
+      "properties": {
+        "field": { "description": "What it is to core.", "type": "string", "enum": ["to", "cc", "bcc", "subject", "text"] },
+        "kind": {
+          "description": "What a person fills in: one line, a longer text, or a list of addresses. Each field has one kind that fits.",
+          "type": "string", "enum": ["line", "text", "addresses"]
+        },
+        "required": { "description": "Whether it has to be filled in. Left out means no.", "type": "boolean" },
+        "maxLength": {
+          "description": "The most characters, for a line or a text. Left out means as many as core takes: 1,000 for a line, and 50,000 for a text.",
+          "type": "integer", "minimum": 1, "maximum": 50000
+        },
+        "formats": {
+          "description": "The media types that a text can have, the one that the type likes best first. text/plain is always there.",
+          "type": "array", "maxItems": 20, "items": { "type": "string", "enum": ["text/plain", "text/html"] }
+        },
+        "addressKinds": {
+          "description": "The kinds of address that it takes, which are among the type's.",
+          "type": "array", "maxItems": 20, "items": { "$ref": "#/$defs/name" }
+        },
+        "maxItems": {
+          "description": "The most addresses. Left out means as many as core takes, which is 1,000.",
+          "type": "integer", "minimum": 1, "maximum": 1000
+        }
+      }
+    },
     "variable": {
       "type": "object",
       "required": ["key", "kind"],
@@ -54,14 +106,16 @@
     "key": { "type": "string", "pattern": "^[a-z][a-zA-Z0-9]{0,39}$" },
     "name": { "type": "string", "pattern": "^[a-z][a-zA-Z0-9]{0,31}$" },
     "phrases": {
-      "description": "A type with variables has more than those below. variable.<key> is the name of one, about.variable.<key> a sentence on it, and variable.<key>.<value> the name of a value of a choice.",
+      "description": "A type with variables or a form has more than those below. field.<field> is what the type calls a field of its form, in place of core's own name for it, and addressKind.<kind> is the name of a kind of address. variable.<key> is the name of one, about.variable.<key> a sentence on it, and variable.<key>.<value> the name of a value of a choice.",
       "type": "object",
-      "propertyNames": { "pattern": "^(name|count|about|(about\\.)?variable\\.[a-z][a-zA-Z0-9]{0,39}|variable\\.[a-z][a-zA-Z0-9]{0,39}\\.[a-z][a-zA-Z0-9]{0,39})$" },
+      "propertyNames": { "pattern": "^(name|count|about|create|finish|field\\.(to|cc|bcc|subject|text)|addressKind\\.[a-z][a-zA-Z0-9]{0,31}|(about\\.)?variable\\.[a-z][a-zA-Z0-9]{0,39}|variable\\.[a-z][a-zA-Z0-9]{0,39}\\.[a-z][a-zA-Z0-9]{0,39})$" },
       "additionalProperties": { "$ref": "#/$defs/phrase" },
       "properties": {
         "name": { "description": "What the type is called, such as Email.", "$ref": "#/$defs/phrase" },
         "count": { "description": "How many messages there are, such as 3 emails. A plural of count.", "$ref": "#/$defs/phrase" },
-        "about": { "description": "A sentence on what the type's variables are. A type without any has none.", "$ref": "#/$defs/phrase" }
+        "about": { "description": "A sentence on what the type's variables are. A type without any has none.", "$ref": "#/$defs/phrase" },
+        "create": { "description": "What starts a message, such as Write an email. Only for a type with a form.", "$ref": "#/$defs/phrase" },
+        "finish": { "description": "What saves or sends it, such as Send email. Only for a type with a form.", "$ref": "#/$defs/phrase" }
       }
     },
     "phrase": { "description": "Plain text, in ICU MessageFormat.", "type": "string", "minLength": 1, "maxLength": 1000 }
