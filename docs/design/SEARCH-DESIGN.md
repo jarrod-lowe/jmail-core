@@ -344,18 +344,23 @@ deployment asks only 7, of which 3 are by meaning. Codes and addresses aren't re
 cents together. To ask all of them again, as after a change to how search ranks:
 `SEARCH_PROOF=all rdk-managed/pipeline/deploy-tests.sh test`, which also runs the other tests. The log has the scores.
 
-**Scores** (test, 2027-01-02, with about 130 messages beside those of the other tests, and no reranking yet):
+**Scores** (test, 2027-01-02, with about 130 messages beside those of the other tests), before and after
+[reranking](#reranking-in-production):
 
-| Questions | In the first 10 | First |
-| --- | --- | --- |
-| Codes | 42 of 42 | 41 |
-| Addresses | 30 of 30 | 30 |
-| Other forms of a word | 10 of 10 | 10 |
-| Other languages | 18 of 18 | 15 |
-| By meaning | 29 of 30 | 25 |
+| Questions | In the first 10, before | Reranked | First, before | Reranked |
+| --- | --- | --- | --- | --- |
+| Codes, not reranked | 42 of 42 | 42 of 42 | 41 | 41 |
+| Addresses, not reranked | 30 of 30 | 30 of 30 | 30 | 30 |
+| Other forms of a word | 10 of 10 | 10 of 10 | 10 | 7 |
+| Other languages | 18 of 18 | 18 of 18 | 15 | 18 |
+| By meaning | 29 of 30 | 28 of 30 | 25 | 23 |
 
-Half of the searches took up to 0.49 seconds, and the slowest 0.68, with 4 at once. The trial's messages are found as they were.
-The scores by meaning are for a small account: among more mail, more will be nearer.
+Before, half of the searches took up to 0.52 seconds, and the slowest 0.69, with 4 at once. After, 0.92 and 1.5. The trial's
+messages are found as they were. The scores by meaning are for a small account: among more mail, more will be nearer.
+
+**So in this small account, reranking helped and harmed about as much.** Each difference is one to three questions, too few to
+judge it by. The one that it lost, "neighbour complaining that our party was too loud", went from 2nd to 24th. The trial, with
+far more mail, is still the evidence for it. Ask all the questions again once an account has more mail.
 
 **Filters among many messages** have [a proof of their own](../../deploy-tests/smoke/core_search_many_test.go), which runs only
 for `SEARCH_PROOF=filters rdk-managed/pipeline/deploy-tests.sh test`. It stores about 1,550 short messages once, with over 3,000
@@ -377,7 +382,7 @@ messages, with a label on 50 messages among near misses without it, and in a pla
 | In a place, with over 400 messages in the time | **2.4 and 4.7** |
 
 The last was slow because core read the messages of each thread on its own. Since then it does that only for threads with more than
-two messages, and that is still to be timed in test.
+two messages, and the same search takes about 1.1 seconds, of which reranking is about 0.5 (test, 2027-01-02).
 
 ### 1. Decide what kind of search it is
 
@@ -540,7 +545,7 @@ sender searches drop below their marks (66% and 74% in stage 1, against 80% and
 
 #### Reranking in production
 
-**Built (2027-01-02), and still to be tried in AWS,** with step 6.11 of the plan, in
+**Done in test (2027-01-02),** with step 6.11 of the plan, in
 [`rerank.go`](../../internal/kernel/search/rerank.go) and [`internal/kernel/rerank`](../../internal/kernel/rerank/rerank.go).
 
 What was agreed (the owner, 2027-01-02):
@@ -565,7 +570,20 @@ And these details:
   token. AWS counts a text in parts of 500 tokens, and 100 parts are the price of one search. So with 50 texts, even a long search of
   1,000 characters, which can make two parts of each, should cost no more.
 - The connection to Oregon is kept between searches. The first search of a new copy of `api` has to open one within the second, so it
-  may be the one that isn't reranked. How often is still to be measured.
+  may be the one that isn't reranked. None was in the proof, though 10 searches at once started about 6 new copies.
+
+What was measured in `test` (2027-01-02):
+
+| | Time |
+| --- | --- |
+| An ordinary search, one at a time, half up to | 1.0 s |
+| The same in quotes, so not reranked | 0.42 s |
+| The first search after a few quiet minutes | 1.7 s |
+| 10 at once, those that new copies answered | 3.1 to 3.6 s |
+| The model alone, as AWS counts it in Oregon: half, 95% and the slowest | 0.17, 0.20 and 0.26 s |
+
+**With the model blocked, search still answers.** For 4 minutes the API's role was refused the model. All 61 searches in that time
+answered with results in merged order, and the 3 whose `reranked` was read said false. Once the block was gone, it was true again.
 
 ### 7. Finish in the API
 
@@ -608,7 +626,8 @@ chosen setup scored 75.8% against a mark of 80%.
 | Queries a search, windows (mean) | 2 | 4.5 | 12 | 32 |
 | Search part p95, windows | 0.17 s | 0.19 s | 0.20 s | 0.28 s |
 
-**Latency.** These parts were timed apart, never as one search:
+**Latency.** These parts were timed apart in the spike. A whole search is timed in
+[Reranking in production](#reranking-in-production):
 
 | Part | Warm p95 | From |
 | --- | --- | --- |
@@ -667,8 +686,8 @@ about $7 with loading, in line with the projection. Mail with longer bodies woul
   production.
 - A small label in a large index. Labels were index filters in the spike, but not tested that way.
 - An index near 500,000 messages. The largest held 122,972.
-- Reranking called from Sydney, and a whole search with it timed end to end.
-- The fallback when reranking fails, in AWS.
+- Reranking in an account with a lot of mail, called from Sydney.
+- The fallback when the model is slow, rather than refused, in AWS.
 - Every message type but email.
 - The split-word field, and adding a full-text field to a loaded index.
 
