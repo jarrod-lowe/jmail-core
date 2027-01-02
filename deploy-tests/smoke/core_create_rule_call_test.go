@@ -327,17 +327,17 @@ func TestCoreRulesForWhenAThreadMoves(t *testing.T) {
 	}
 	is(t, "add a rule", createRule(t, request), http.StatusOK)
 	thread := titled(t, "Made up").ThreadID
-	seen := arrivedOf(t, thread)
+	known := arrivedOf(t, thread)
 	for _, place := range []string{"desk", "archive"} {
-		move := map[string]any{"id": thread, "place": place, "arrived": seen}
+		move := map[string]any{"id": thread, "place": place, "arrived": known}
 		isNow(t, modifyThreads(t, madeup.Account, rand.Text(), move), place != "archive")
 	}
 	if inList(t, "unread", thread) || !inList(t, "archive", thread) {
 		t.Error("the thread is in the list of unread ones, or not in the archive's")
 	}
-	move := map[string]any{"id": thread, "place": "inbox", "read": false, "arrived": seen}
+	move := map[string]any{"id": thread, "place": "inbox", "read": false, "arrived": known}
 	isNow(t, modifyThreads(t, madeup.Account, rand.Text(), move), true)
-	move = map[string]any{"id": thread, "place": "archive", "read": false, "arrived": seen} // what somebody marks beats the rule
+	move = map[string]any{"id": thread, "place": "archive", "read": false, "arrived": known} // what somebody marks beats the rule
 	isNow(t, modifyThreads(t, madeup.Account, rand.Text(), move), true)
 }
 

@@ -147,13 +147,13 @@ to confirm it. The [`thread.moved` rules](RULES.md#after-a-thread-moves) have ru
 A reply can arrive while a thread is being archived on a phone that hasn't heard of it, above all one that is
 offline. The user would never see it. So **each thread in a `threads:modify` call that moves it or marks it read
 carries `arrived`**, as the client had it (the owner, 2026-12-31). Core numbers the messages that come in to a thread, 1, 2, 3 and
-so on, and every thread that it gives has the last number. What has a higher one, the client hasn't seen.
+so on, and every thread that it gives has the last number. What has a higher one, the client missed.
 
-**This replaces `seen`,** which was the `lastAt` of the thread as the client had it. That missed a message of the same
+**This replaces an older `seen`,** which was the `lastAt` of the thread as the client had it. That missed a message of the same
 millisecond, and one that core got late, whose time is earlier than what the client had.
 
 - **If newer incoming messages have arrived, the result is as though they came just after the move.** Archiving then
-  leaves the thread in `inbox`, and moving it to `desk` leaves it in `now`. Core takes the unseen messages in order,
+  leaves the thread in `inbox`, and moving it to `desk` leaves it in `now`. Core takes the missed messages in order,
   and for each runs [your rules](RULES.md#order-and-stop) again for its place and timer alone, with the
   thread where you moved it. What they said on arrival doesn't count, as the thread was somewhere else then. No plugin
   is called again, as [what it gave is kept](MODULES.md#keeping-results).
@@ -161,14 +161,14 @@ millisecond, and one that core got late, whose time is earlier than what the cli
   first](RULES.md#when-your-rule-moves-a-thread).
 - **So an automatic reply** leaves a thread you moved to `desk` there, and brings one you archived back to `inbox`,
   just as if it had come later.
-- **A [timer](RULES.md#timers) that a rule sets for an unseen message** counts too, from when that message arrived (6.20):
+- **A [timer](RULES.md#timers) that a rule sets for a missed message** counts too, from when that message arrived (6.20):
   that is what `trigger.now` is then. If its time has passed, it comes within the hour. It replaces one that you set with the
   move, as it would if the message had come just after.
 - **[`thread.moved`](RULES.md#after-a-thread-moves) runs once,** after all of that.
 - **Marking read marks only what was seen,** so the newer message and the thread stay unread. Every message that was
   seen is marked read (the owner, 2026-12-31, in 5.6). Before, only the last of those to arrive was.
 - Moving to `spam` or `trash`, or deleting for good, is refused with `conflict` instead. So is any move with more than 100
-  unseen messages (the owner, 2026-12-31).
+  missed messages (the owner, 2026-12-31).
 - **Undo works the same way,** as it is an ordinary change carrying `arrived`. It puts back the place and the timer
   together. A rule can have marked the thread read as it moved, such as ["Archived is read"](RULES.md#after-a-thread-moves). So an
   undo sends `read` as false too, if the thread was unread.

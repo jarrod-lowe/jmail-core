@@ -241,7 +241,7 @@ func TestCoreSearchFiltersByThread(t *testing.T) {
 		reply := loggedIn(t).ModifyThreads(marking(madeup.Account, rand.Text(), threads...))
 		return reply.Status
 	}
-	seen := arrivedOf(t, one.ThreadID)
+	known := arrivedOf(t, one.ThreadID)
 	asItWas := func(thread string) map[string]any {
 		return map[string]any{
 			"id": thread, "arrived": arrivedOf(t, thread), "place": "inbox", "takeOff": []string{label.ID, "flagged"}, "read": false,
@@ -278,7 +278,7 @@ func TestCoreSearchFiltersByThread(t *testing.T) {
 	}
 	// A change counts at once, as the index has nothing of it.
 	is(t, "put on", modifyThreads(t, madeup.Account, rand.Text(), map[string]any{
-		"id": one.ThreadID, "arrived": seen, "putOn": []string{label.ID, "flagged"}, "read": true,
+		"id": one.ThreadID, "arrived": known, "putOn": []string{label.ID, "flagged"}, "read": true,
 	}), http.StatusOK)
 	labelled := map[string]any{"labels": []string{label.ID}, "flagged": true}
 	finds("a label and the flag", labelled, where, one.MessageID)
@@ -289,7 +289,7 @@ func TestCoreSearchFiltersByThread(t *testing.T) {
 	look("the inbox", fromSender(sender, map[string]any{"places": []string{"inbox"}, "since": "2025-02-03T00:00:00Z", "before": "2025-02-05T00:00:00Z"}),
 		where, one.MessageID, two.MessageID)
 	is(t, "to the trash", modifyThreads(t, madeup.Account, rand.Text(), map[string]any{
-		"id": one.ThreadID, "arrived": seen, "place": "trash",
+		"id": one.ThreadID, "arrived": known, "place": "trash",
 	}), http.StatusOK)
 	finds("not in the trash", fromSender(sender, nil), where, two.MessageID)
 	finds("the trash", fromSender(sender, map[string]any{"places": []string{"trash"}, "labels": []string{label.ID}}), where, one.MessageID)

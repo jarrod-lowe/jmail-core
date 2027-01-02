@@ -117,7 +117,7 @@ func (d *delivery) placed(ctx context.Context, tx *commit.Tx, finder *threading.
 }
 
 // PlaceAgain gives a thread's row with the thread where these messages take it, as though they had come in just now, in
-// this order, by these rules of the account. Somebody moved the thread, and hadn't seen them. "Moving a thread that has just
+// this order, by these rules of the account. Somebody moved the thread, and had missed them. "Moving a thread that has just
 // changed" in ORGANISING.md says why. The rules decide only about its place and its timer, and the change must have read the thread's row.
 // To the rules, now is when each message came.
 // The messages are the parts of their rows in PlaceAgainNeeds. looked has the threads that the rules of this change look at, as
@@ -454,7 +454,7 @@ func (p *placing) isFree(thread string) bool {
 //   - place: the ID of its place, once it has one.
 //   - labels: a list of the IDs of its other labels, which can be empty.
 //   - hasUnread: whether anything in it is unread, this message aside. When a move runs the rules again for messages that
-//     somebody hadn't seen, those count too, so that a rule that looks at this doesn't hide them.
+//     somebody missed, those count too, so that a rule that looks at this doesn't hide them.
 //   - onlyFrom: who all its mail is from, if that is sure and one address, this message aside.
 //   - timer: true if it has a timer, and missing otherwise. OfTimer gives what that is.
 func (p *placing) OfThread(ctx context.Context, args rules.Values) (rules.Values, error) {

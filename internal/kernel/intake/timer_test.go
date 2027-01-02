@@ -144,7 +144,7 @@ func TestACrashSetsNoTimer(t *testing.T) {
 	}
 }
 
-// Somebody moves a thread, and hadn't seen its messages. To the rules, now is when each came, whenever the move is.
+// Somebody moves a thread, and had missed its messages. To the rules, now is when each came, whenever the move is.
 func TestTheTimerOfAMessageThatSomebodyHadNotSeen(t *testing.T) {
 	w := newWorld(t)
 	m := said(t, 0, "ana")

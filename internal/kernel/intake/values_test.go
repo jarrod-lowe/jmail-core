@@ -29,7 +29,7 @@ func gives(t *testing.T, name string) *[]rules.Values {
 	return got
 }
 
-// again runs the rules for messages that are there, as when somebody who hadn't seen them moves their thread.
+// again runs the rules for messages that are there, as when somebody who missed them moves their thread.
 func (w *world) again(thread, place string, messages ...rows.Item) (after rows.Item) {
 	w.Helper()
 	client := dynamodb.NewFromConfig(w.aws.Config())
@@ -191,7 +191,7 @@ func TestWhatARuleKnowsOfAThread(t *testing.T) {
 	from["onlyFrom"] = "ana@madeup.example"
 	check(from, rules.Values{})
 
-	// At a move, a message that somebody hadn't seen counts itself.
+	// At a move, a message that somebody missed counts itself.
 	*got = nil
 	w.has(rules.Rule{ID: "r", Steps: []rules.Step{{Run: "thread", Args: map[string]any{"thread": id(first.ThreadID)}}}})
 	w.again(first.ThreadID, "inbox", needed(stored))

@@ -68,7 +68,7 @@ type Change struct {
 	Thread string
 	Place  string // empty if it isn't to move
 	Read   *bool  // nil if it isn't to be marked
-	// Arrived is the thread's lists.Arrived, as far as the person knew. So they haven't seen what has a higher number. Only
+	// Arrived is the thread's lists.Arrived, as far as the person knew. So they missed what has a higher number. Only
 	// a move and marking read use it.
 	Arrived int64
 	// The IDs of labels, each once: the account's own, or those that labels.IsByHand says.
@@ -345,7 +345,7 @@ func (m *Modifier) beforeMoves(ctx context.Context, changes []Change) error {
 		}
 		c := moves[text(row[rows.PK])]
 		group.Go(func() error {
-			if _, tooMany, err := m.unseen(ctx, c, row); err != nil || tooMany { // if there are too many, it won't move
+			if _, tooMany, err := m.missed(ctx, c, row); err != nil || tooMany { // if there are too many, it won't move
 				return err
 			}
 			// It changes only keys, which no client sees, so its log names no thread.
@@ -548,11 +548,11 @@ func (a *attempt) label(ctx context.Context, n int, c Change, thread rows.Item) 
 // up somewhere else, without the timer that came with the move, or with another. In trash and spam no rule would bring it back, so that move is
 // refused. looked has the threads that those rules look at.
 func (a *attempt) move(ctx context.Context, c Change, thread rows.Item, looked map[string]bool) (after rows.Item, refused bool, err error) {
-	unseen, tooMany, err := a.unseen(ctx, c, thread)
+	missed, tooMany, err := a.missed(ctx, c, thread)
 	if err != nil {
 		return nil, false, err
 	}
-	if tooMany || len(unseen) > 0 && isHidden(c.Place) {
+	if tooMany || len(missed) > 0 && isHidden(c.Place) {
 		return thread, true, nil
 	}
 	// Read once, for all the threads of the piece. If the thread that they were read for then doesn't fit, the change no longer
@@ -564,16 +564,16 @@ func (a *attempt) move(ctx context.Context, c Change, thread rows.Item, looked m
 	}
 	now := a.now()
 	after, _ = c.time(lists.Move(thread, c.Place, lists.ByYou, now.UnixMilli()))
-	after, err = intake.PlaceAgain(ctx, a.tx, a.rules[ownrules.Arrives], a.account, c.Thread, after, unseen, looked, now)
+	after, err = intake.PlaceAgain(ctx, a.tx, a.rules[ownrules.Arrives], a.account, c.Thread, after, missed, looked, now)
 	return after, false, err
 }
 
-// maxUnseen is the most messages that a move runs the rules for again.
-const maxUnseen = 100
+// maxMissed is the most messages that a move runs the rules for again.
+const maxMissed = 100
 
-// unseen gives the rows of the messages that came in to a thread and that the person didn't know of, in the order that they
+// missed gives the rows of the messages that came in to a thread and that the person didn't know of, in the order that they
 // came, or says that there are too many. As with members, a commit can use it if it has read the thread's row.
-func (m *Modifier) unseen(ctx context.Context, c Change, thread rows.Item) (found []rows.Item, tooMany bool, err error) {
+func (m *Modifier) missed(ctx context.Context, c Change, thread rows.Item) (found []rows.Item, tooMany bool, err error) {
 	if lists.Arrived(thread) <= c.Arrived {
 		return nil, false, nil
 	}
@@ -583,12 +583,12 @@ func (m *Modifier) unseen(ctx context.Context, c Change, thread rows.Item) (foun
 	}
 	members = slices.DeleteFunc(members, c.knows)
 	slices.SortStableFunc(members, func(a, b member) int { return cmp.Compare(a.number, b.number) })
-	for some := range slices.Chunk(members, maxUnseen) {
+	for some := range slices.Chunk(members, maxMissed) {
 		messages, err := m.incoming(ctx, c.Thread, some, intake.PlaceAgainNeeds)
 		if err != nil {
 			return nil, false, err
 		}
-		if found = append(found, messages...); len(found) > maxUnseen {
+		if found = append(found, messages...); len(found) > maxMissed {
 			return nil, true, nil
 		}
 	}
@@ -601,7 +601,7 @@ type member struct {
 	number  int64 // see lists.Arrived. It is 0 for one of the account's own, and for most from before step 5.4
 }
 
-// knows says whether the person had seen the message.
+// knows says whether the person knew of the message.
 func (c Change) knows(m member) bool { return m.number <= c.Arrived }
 
 // members gives all the messages of a thread, the oldest first. A commit doesn't check this query, and needn't: whatever

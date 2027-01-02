@@ -349,7 +349,7 @@ newest, and the one that came in last, and each person has the `last` of theirs.
 write](ORGANISING.md#messages-to-be-done) count for none of that, unless the thread has only those, when its row has
 `onlyPrivate`. A position is `<sortAt>#<msg>`, as in the
 membership. **Two things do depend on it: the messages' numbers,** and with them which of the messages [a client
-had seen](#read-state). A thread stored before 4.4
+knew of](#read-state). A thread stored before 4.4
 has none of these, and no key leads to it.
 
 **A log row has IDs only:** `at` in milliseconds, `who` (such as `type#sample`, `user#<user>`, or `core#time.comes` for
@@ -401,7 +401,7 @@ over it:
 - **An unread thread with no `unreadNumbers` is unread because of its last message,** and all its others count as read. An older
   version of a function can also leave a thread like that during a deployment. If `unread` is false, `unreadNumbers` counts for
   nothing.
-- **The messages from before 5.4 have no numbers,** and their thread's go on from its `count`. So they count as seen, and the
+- **The messages from before 5.4 have no numbers,** and their thread's go on from its `count`. So they count as known, and the
   numbers up to the `count` are free for them. The last of them to come in counts as having the thread's own number, and that is
   written on it before another message comes in, or when something is marked unread by hand. Any other that is marked unread by hand
   gets the lowest number that no message of the thread has, the oldest first. So two never share one.

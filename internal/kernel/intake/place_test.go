@@ -716,7 +716,7 @@ func TestACrashLeavesTheMessageAsItCame(t *testing.T) {
 	}
 }
 
-// A thread that somebody moves, with mail that they hadn't seen, is then where it is seen too.
+// A thread that somebody moves, with mail that they missed, is then where it is seen too.
 func TestTheRulesCrashOnAMove(t *testing.T) {
 	modules["crash"] = func(*placing, context.Context, rules.Values) (rules.Values, error) { panic("made up") }
 	defer delete(modules, "crash")

@@ -126,7 +126,7 @@ func TestCoreModifyThreadsMarksReadOnce(t *testing.T) {
 	}
 }
 
-// arrivedOf is what a client says that it has seen of a thread.
+// arrivedOf is what a client says that it knows of a thread.
 func arrivedOf(t *testing.T, thread string) int64 {
 	t.Helper()
 	reply := getThread(t, madeup.Account, thread)
@@ -146,11 +146,11 @@ func arrivedOf(t *testing.T, thread string) int64 {
 // time, as the account can have a rule that marks what is archived read.
 func TestCoreModifyThreadsMovesAndPutsBack(t *testing.T) {
 	stored := storeMessage(t)
-	seen := arrivedOf(t, stored.ThreadID)
+	known := arrivedOf(t, stored.ThreadID)
 	before := startup(t).Accounts[0].Totals.Inbox
-	move := func(place string, seen int64, problem, wantPlace, wantFrom string) {
+	move := func(place string, known int64, problem, wantPlace, wantFrom string) {
 		t.Helper()
-		reply := modifyThreads(t, madeup.Account, rand.Text(), map[string]any{"id": stored.ThreadID, "place": place, "read": false, "arrived": seen})
+		reply := modifyThreads(t, madeup.Account, rand.Text(), map[string]any{"id": stored.ThreadID, "place": place, "read": false, "arrived": known})
 		var got modifiedThreads
 		reply.JSON(&got)
 		if reply.Status != http.StatusOK || len(got.Threads) != 1 || got.Threads[0].Thread == nil || got.Threads[0].Problem != problem {
@@ -170,19 +170,19 @@ func TestCoreModifyThreadsMovesAndPutsBack(t *testing.T) {
 		}
 	}
 	for _, place := range []string{"archive", "trash", "spam"} {
-		move(place, seen, "", place, "inbox")
+		move(place, known, "", place, "inbox")
 		// It is the newest thread, so it would be on the first page.
 		for list, want := range map[string]bool{place: true, "inbox": false, "all": place == "archive", "unread": place == "archive"} {
 			if inList(t, list, stored.ThreadID) != want {
 				t.Errorf("in %s: whether the list %s has the thread isn't %t", place, list, want)
 			}
 		}
-		move("inbox", seen, "", "inbox", place)
+		move("inbox", known, "", "inbox", place)
 		if inList(t, place, stored.ThreadID) || !inList(t, "inbox", stored.ThreadID) {
 			t.Errorf("the thread is still in the list of %s, or isn't back in the inbox's", place)
 		}
 	}
-	// Somebody who hasn't seen its message can't put it where nobody looks.
+	// Somebody who missed its message can't put it where nobody looks.
 	move("trash", 0, "conflict", "inbox", "spam")
 }
 
@@ -297,14 +297,14 @@ func TestCoreModifyThreadsPutsLabelsOn(t *testing.T) {
 // brings that back, and so it ends with none, in the inbox.
 func TestCoreModifyThreadsPutsOneOff(t *testing.T) {
 	stored := storeMessage(t)
-	seen := arrivedOf(t, stored.ThreadID)
+	known := arrivedOf(t, stored.ThreadID)
 	before := startup(t).Accounts[0].Totals.Inbox
 	values := map[string]any{"next": map[string]any{"id": "now"}, "what": "made up", "days": 7.0, "again": false}
 	change := func(what string, fields map[string]any, place string, at time.Time) {
 		t.Helper()
 		fields["id"] = stored.ThreadID
 		if fields["place"] != nil {
-			fields["arrived"] = seen
+			fields["arrived"] = known
 		}
 		reply := modifyThreads(t, madeup.Account, rand.Text(), fields)
 		var got modifiedThreads
@@ -329,7 +329,7 @@ func TestCoreModifyThreadsPutsOneOff(t *testing.T) {
 	}
 	week, later, none := in(7), in(8), time.Time{}
 	defer func() { // it isn't a Cleanup, as no request can be made in one
-		back := map[string]any{"id": stored.ThreadID, "place": "inbox", "arrived": seen, "clearTimer": true}
+		back := map[string]any{"id": stored.ThreadID, "place": "inbox", "arrived": known, "clearTimer": true}
 		if reply := loggedIn(t).ModifyThreads(marking(madeup.Account, rand.Text(), back)); reply.Status != http.StatusOK {
 			t.Errorf("the thread may still have a timer: the status is %d", reply.Status)
 		}

@@ -281,7 +281,7 @@ func TestAMoveAndAMarkTogether(t *testing.T) {
 		}
 
 		// The person didn't know of this message. So a move to trash is refused, and then nothing is marked either.
-		unseen := w.said("c", in, start.Add(time.Minute))
+		missed := w.said("c", in, start.Add(time.Minute))
 		before := w.row(rows.ThreadKey(w.account, id))
 		if got := w.do("k3", Change{Thread: id, Place: "trash", Read: new(true), Arrived: 1})[0]; !got.Conflict || got.Thread.Rev != text(before[rows.Rev]) {
 			t.Errorf("the result is %+v", got)
@@ -293,8 +293,8 @@ func TestAMoveAndAMarkTogether(t *testing.T) {
 		if got := w.one("k4", Change{Thread: id, Place: "desk", Read: new(true), Arrived: 1}); got.Place != "now" || !got.Unread {
 			t.Errorf("the thread is %+v", got)
 		}
-		if !w.isRead(stored.MessageID) || w.isRead(unseen.MessageID) {
-			t.Error("it isn't only the message that was seen that is read")
+		if !w.isRead(stored.MessageID) || w.isRead(missed.MessageID) {
+			t.Error("it isn't only the message that the person knew of that is read")
 		}
 		w.check(1, id)
 	})

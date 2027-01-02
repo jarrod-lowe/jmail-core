@@ -162,7 +162,7 @@ if thread.place is archive
 - **It is the thread as the rules above have left it,** if it is the one they acted on.
 - **`labels` is without its place,** which has a value of its own. With no labels it is an empty list, and not missing.
 - **`hasUnread` counts the message itself in one case:** when [a move runs the rules again](ORGANISING.md#moving-a-thread-that-has-just-changed)
-  for messages that somebody hadn't seen. So a rule that archives only a thread with nothing unread can't hide them.
+  for messages that somebody missed. So a rule that archives only a thread with nothing unread can't hide them.
 - **A message can look at 2 threads besides its own,** as [the commit](DATA-MODEL.md#commits) checks that each is still
   as it was. Those whose tags a module read count. A third [fails](#when-a-module-fails), and is logged. It counts a thread
   that isn't there too.

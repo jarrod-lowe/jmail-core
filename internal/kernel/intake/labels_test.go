@@ -270,7 +270,7 @@ func TestNoLabelsAfterACrash(t *testing.T) {
 	w.hasLabels(got.ThreadID, nil)
 }
 
-// Somebody moves a thread with mail that they hadn't seen. Only its place is decided again.
+// Somebody moves a thread with mail that they missed. Only its place is decided again.
 func TestAMoveLabelsNothing(t *testing.T) {
 	w := newWorld(t)
 	row, got := w.stores(said(t, 0, "ana"))

@@ -211,7 +211,7 @@ func Show(account string, row rows.Item) (Thread, error) {
 const arrived = "arrived"
 
 // Arrived is the number of the last message that came in to a thread. Each gets the next one as it joins the thread, so it
-// says how much of the thread somebody has seen, whatever times the messages have. A thread from before step 5.4 has none.
+// says how much of the thread somebody knows of, whatever times the messages have. A thread from before step 5.4 has none.
 // Its count will do for that, as the messages that it has then have no numbers.
 func Arrived(thread rows.Item) int64 {
 	if n := thread[arrived]; n != nil {

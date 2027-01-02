@@ -263,7 +263,7 @@ func TestMarkingOldMessages(t *testing.T) {
 		}
 		w.check(1, id)
 		w.one("k7", Change{Thread: id, Read: new(true), Arrived: 5})
-		w.unreadAre("those that were seen are read", id, next)
+		w.unreadAre("those that the person knew of are read", id, next)
 		w.check(1, id)
 	})
 }

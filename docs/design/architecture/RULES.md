@@ -1143,7 +1143,7 @@ rule new-mail-is-unread "New mail is unread"
   brought out this way sends no notification.
 - **Below them is a safety net in core's code.** If the handler itself fails, core stores the message in a new thread,
   in `inbox`, unread.
-- **They run again, with the starting rules, for mail that somebody hadn't seen when they [moved its
+- **They run again, with the starting rules, for mail that somebody missed when they [moved its
   thread](ORGANISING.md#moving-a-thread-that-has-just-changed).** Then only a place that they choose counts.
 
 ## When something fails

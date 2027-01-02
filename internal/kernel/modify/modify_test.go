@@ -462,10 +462,10 @@ func TestAKeyOfAnotherRequest(t *testing.T) {
 		id := w.said("c", in, start).ThreadID
 		w.one("k1", Change{Thread: id, Read: new(true), Arrived: 1})
 		for name, changes := range map[string][]Change{
-			"unread":         {{Thread: id, Read: new(false)}},
-			"another seen":   {{Thread: id, Read: new(true), Arrived: 2}},
-			"another thread": {{Thread: "other", Read: new(true), Arrived: 1}},
-			"more threads":   {{Thread: id, Read: new(true), Arrived: 1}, {Thread: "other", Read: new(false)}},
+			"unread":          {{Thread: id, Read: new(false)}},
+			"another arrived": {{Thread: id, Read: new(true), Arrived: 2}},
+			"another thread":  {{Thread: "other", Read: new(true), Arrived: 1}},
+			"more threads":    {{Thread: id, Read: new(true), Arrived: 1}, {Thread: "other", Read: new(false)}},
 		} {
 			if _, err := w.modifier().Do(t.Context(), "k1", changes); !errors.Is(err, repeats.ErrKeyUsed) {
 				t.Errorf("%s: the error is %v", name, err)
@@ -502,33 +502,33 @@ func TestWhatIsRemembered(t *testing.T) {
 	}
 }
 
-// A message that the person hasn't seen stays unread, and so does the thread. All that they saw are read, also if messages of
+// A message that the person missed stays unread, and so does the thread. All that they knew of are read, also if messages of
 // their own come after those.
 func TestAMessageThatCameMeanwhile(t *testing.T) {
 	for _, replies := range []int{0, 1, 25} {
 		t.Run(fmt.Sprint(replies), func(t *testing.T) {
 			everywhere(t, dynamotest.Faults{}, func(t *testing.T, w *world) {
-				oldest, seen := w.said("c", in, start), w.said("c", in, start.Add(time.Second))
+				oldest, known := w.said("c", in, start), w.said("c", in, start.Add(time.Second))
 				at := start.Add(time.Second)
 				for range replies {
 					at = at.Add(time.Second)
-					w.answered("c", seen.ThreadID, at)
+					w.answered("c", known.ThreadID, at)
 				}
-				unseen := w.said("c", in, at.Add(time.Millisecond))
-				id := unseen.ThreadID
+				missed := w.said("c", in, at.Add(time.Millisecond))
+				id := missed.ThreadID
 				before := w.row(rows.ThreadKey(w.account, id))
 
 				got := w.one("k1", Change{Thread: id, Read: new(true), Arrived: 2})
 				if !got.Unread || got.Rev == text(before[rows.Rev]) {
 					t.Error("the thread is read, or its rev is the same though a message changed")
 				}
-				if !w.isRead(oldest.MessageID) || !w.isRead(seen.MessageID) || w.isRead(unseen.MessageID) {
-					t.Error("it isn't the messages that were seen that are read, and only those")
+				if !w.isRead(oldest.MessageID) || !w.isRead(known.MessageID) || w.isRead(missed.MessageID) {
+					t.Error("it isn't the messages that the person knew of that are read, and only those")
 				}
 				w.check(1, id)
 
 				if got := w.one("k2", Change{Thread: id, Read: new(true), Arrived: 3}); got.Unread {
-					t.Error("the thread is unread, though everything was seen")
+					t.Error("the thread is unread, though the person knew of everything")
 				}
 				w.check(0, id)
 			})
@@ -552,11 +552,11 @@ func TestNothingThatCameWasSeen(t *testing.T) {
 // A client's copy can be older than the read state. Marking read what it saw mustn't make a thread unread.
 func TestAThreadThatIsReadStaysRead(t *testing.T) {
 	everywhere(t, dynamotest.Faults{}, func(t *testing.T, w *world) {
-		seen := w.said("c", in, start)
+		known := w.said("c", in, start)
 		id := w.said("c", in, start.Add(time.Hour)).ThreadID
 		w.one("k1", Change{Thread: id, Read: new(true), Arrived: 2})
-		if got := w.one("k2", Change{Thread: id, Read: new(true), Arrived: 1}); got.Unread || !w.isRead(seen.MessageID) {
-			t.Error("the thread is unread, or the message that was seen is")
+		if got := w.one("k2", Change{Thread: id, Read: new(true), Arrived: 1}); got.Unread || !w.isRead(known.MessageID) {
+			t.Error("the thread is unread, or the one that the person knew of is")
 		}
 		w.check(0, id)
 	})
@@ -686,7 +686,7 @@ func TestMarkingWhileMessagesArrive(t *testing.T) {
 		group.Wait()
 		for _, message := range arrived {
 			if w.isRead(message) {
-				t.Error("a message is read that nobody had seen")
+				t.Error("a message is read that the person missed")
 			}
 		}
 		w.check(2, first, second)

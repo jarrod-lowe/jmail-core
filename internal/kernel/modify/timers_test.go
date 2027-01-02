@@ -111,7 +111,7 @@ func TestAMessageAndATimer(t *testing.T) {
 				conversation := fmt.Sprint(name, known)
 				id := w.arrives(conversation, start, false).ThreadID
 				put := Change{Thread: id, Place: c.place, Timer: until(friday), Arrived: 1}
-				if known { // the message comes after the change. Otherwise before, and the person hadn't seen it
+				if known { // the message comes after the change. Otherwise before, and the person missed it
 					w.one(conversation, put)
 				}
 				w.arrives(conversation, start.Add(time.Minute), c.automatic)
@@ -177,7 +177,7 @@ func TestTheMostThreadsPutOff(t *testing.T) {
 	w.check(30, ids...)
 }
 
-// A rule's timer for a message that the person hadn't seen takes the place of theirs, as it would if the message came after it.
+// A rule's timer for a message that the person missed takes the place of theirs, as it would if the message came after it.
 // But no rule for a move does, as the rules for that run on what the person did.
 func TestTheTimersOfRulesAndOfAPerson(t *testing.T) {
 	everywhere(t, dynamotest.Faults{}, func(t *testing.T, w *world) {
@@ -210,13 +210,13 @@ func TestTheTimersOfRulesAndOfAPerson(t *testing.T) {
 			t.Fatal(err)
 		}
 		came := start.Add(time.Hour)
-		unseen := w.arrives("d", came, true).ThreadID
-		got := w.one("k4", Change{Thread: unseen, Place: "desk", Timer: until(friday)})
+		missed := w.arrives("d", came, true).ThreadID
+		got := w.one("k4", Change{Thread: missed, Place: "desk", Timer: until(friday)})
 		want := &lists.Timer{At: came.AddDate(0, 0, 7), By: "arrives", Values: map[string]any{"what": "arrived"}}
 		if got.Place != "desk" || !got.Timer.Is(want) {
-			t.Errorf("for a message that they hadn't seen, it is in %s with the timer %+v, and not %+v", got.Place, got.Timer, want)
+			t.Errorf("for a message that they missed, it is in %s with the timer %+v, and not %+v", got.Place, got.Timer, want)
 		}
-		w.check(2, known, unseen)
+		w.check(2, known, missed)
 	})
 }
 
