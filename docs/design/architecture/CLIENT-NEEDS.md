@@ -52,7 +52,7 @@ what. **Designed** means another page says how. **Proposed** means it was missin
 | Build a rule from an email, with matches and near misses | [Rules](RULES.md#making-one) | Designed | 6 |
 | Say what a change to a rule would do before it is saved, such as how many threads would be deleted | [`rules:preview`](RULES.md#making-one) | Designed | 6, 9 |
 | Change how long mail stays in trash, spam or any other place | A rule, ["Keep for 30 days"](RULES.md#after-a-thread-moves) or one like it | Designed | 9 |
-| Block a sender, or a whole domain | The label "Blocked" [on the person](ORGANISING.md#contacts), like any other. [The rule](RULES.md#trash-and-spam) does the rest | Designed | 6 |
+| Block a sender, or a whole domain | The label "Blocked" [on a contact](ORGANISING.md#contacts) with that address, like any other. [The rule](RULES.md#trash-and-spam) does the rest | Designed | 6 |
 | Leave mail out of summaries, or give it a summary of the user's own | [Summaries by rule](RULES.md#summaries) | Designed | 7 |
 | Archive, file or mark mail read by rule, and know which rule did it | [Your rules](RULES.md#when-your-rule-moves-a-thread) | Built (6.14) | 6 |
 | Send messages like one to a thread the user picks | [Joining a thread](RULES.md#joining-a-thread) | Designed | 6 |
@@ -61,7 +61,8 @@ what. **Designed** means another page says how. **Proposed** means it was missin
 | List, edit, move, turn off and delete the rules of each trigger, and know which always run, and which jmail stopped and why | [Order](RULES.md#order-and-stop), [`enabled` and `problem`](RULES.md#turning-a-rule-off), [after everything](RULES.md#after-everything) | Built (6.14) for mail that arrives | 6, 9 |
 | Know which starting rules are new or changed, take or keep each, and put one back | [`GET /v1/default-rules`](RULES.md#when-starting-rules-change), its version in startup, and `from` when a rule is added or changed | Built (6.23) | 6 |
 | Give a rule a description, and know when no rule chose a message's thread | [The stored form](RULES.md#the-stored-form), [after everything](RULES.md#after-everything) | Designed | 6 |
-| Keep contacts, with labels and whole domains | [Contacts](ORGANISING.md#contacts) | Designed | 6 |
+| Keep contacts, with labels and whole domains, and find the one that an address belongs to | [`/contacts`, `contacts:find`](ORGANISING.md#contacts) | Built (6.21). Rules can't go by them yet | 6 |
+| Warn that strangers share a domain, before it is saved as a contact's | The client's own, as [core takes any domain](ORGANISING.md#a-contacts-addresses) | – | – |
 | **Find** | | | |
 | Find by words and meaning | [`POST /search`](PROTOCOL.md#search) | Built (6.6) | 6 |
 | Find by place, label, person and date | [`POST /search`](PROTOCOL.md#search), with filters | Built for dates and senders (6.8) | 6 |
@@ -134,8 +135,8 @@ is never changed, and is deleted by the thread.
 
 Deleting a label marks it `deleted` and stops its rules. Clients and search ignore it from then on, but **it still
 counts towards a thread's limit of 9** until it is really gone, so restoring it always fits. **The job that takes
-it off every thread and person waits a day**, and until then `POST /labels:restore` puts everything back,
-because no thread or person has changed yet. A new label may take the name
+it off every thread and contact waits a day**, and until then `POST /labels:restore` puts everything back,
+because no thread or contact has changed yet. A new label may take the name
 meanwhile. The restored one then needs another: the reply is a 409 that names `/name`, and the client asks for a name and
 sends it with the same call.
 
@@ -220,7 +221,8 @@ again. If one still holds it, the answer is the same kind. The rest is proposed:
 
 `GET /people?starting=` matches the start of any word in a name, or of an address, and returns up to 20. **People you have
 written to come first**, most recent first, as every shop that ever emailed you is a person too. It reads rows
-kept for this: `PF`, one for each word of a name and each address.
+kept for this: `PF`, one for each word of a name and each address. These aren't only your [contacts](ORGANISING.md#contacts), and
+the name `people` is [to change](../IMPLEMENTATION-PLAN.md) (6.9).
 
 ### Unsubscribing
 

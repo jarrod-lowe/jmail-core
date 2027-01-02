@@ -431,9 +431,10 @@ Clients treat it as opaque. Because it is fixed by the content, file names and r
 ```
 
 - `sortAt` is when the item reached us, not a date the sender wrote.
-- `domains`, on the `from` address, is its domain and each one above it that has the same owner, nearest first. It
-  lets a [contact be a whole domain](ORGANISING.md#contacts). `contract` works it out, for kinds of address that have
-  domains.
+- `domains`, on the `from` address, is its domain and each one above it that has the same owner, nearest first. A
+  rule gets it as [`message.domains`](MODULES.md#the-senders-domains). `contract` works it out, for kinds of address that have
+  domains. That contacts go by it, or by `contract`'s list of shared domains, is **superseded** (the owner, 2027-01-02): [core works
+  out the domains above an address itself](ORGANISING.md#a-contacts-addresses).
 - `senderVerified` is `yes`, `no` or `unknown`: whether the type can vouch for the `from` address. Only `yes` lets a
   rule see [`message.from`](RULES.md#conditions). Every message gives it to clients, as it is. **Core can't make one
   show it,** so it protects by what [a rule](RULES.md#conditions) and [joining](RULES.md#joining-a-thread) may do.

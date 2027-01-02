@@ -965,6 +965,11 @@ An API with a domain name answers at AWS's own address too, which its functions 
 - Call: `prepareMessage, POST /sys/v1/types/{type}/accounts/{acct}/messages:prepare, to ingest`
 - Call: `resolveAddresses, POST /sys/v1/types/{type}/addresses:resolve, to ingest`
 - Call: `putManifest, PUT /sys/v1/types/{type}/manifest, to ingest`
+- Call: `listContacts, GET /v1/accounts/{acct}/contacts, to api, for a login to people with the scope api`
+- Call: `createContact, POST /v1/accounts/{acct}/contacts, to api, for a login to people with the scope api`
+- Call: `deleteContact, DELETE /v1/accounts/{acct}/contacts/{contact}, to api, for a login to people with the scope api`
+- Call: `changeContact, PATCH /v1/accounts/{acct}/contacts/{contact}, to api, for a login to people with the scope api`
+- Call: `findContact, POST /v1/accounts/{acct}/contacts:find, to api, for a login to people with the scope api`
 - Call: `linkFiles, POST /v1/accounts/{acct}/files:link, to api, for a login to people with the scope api`
 - Call: `listLabels, GET /v1/accounts/{acct}/labels, to api, for a login to people with the scope api`
 - Call: `createLabel, POST /v1/accounts/{acct}/labels, to api, for a login to people with the scope api`
@@ -1231,7 +1236,7 @@ Connected from:
 Connected from:
 
 - smoke (deploy-tests)
-  - Settings: `calls: ["getClient","startup","words","listThreads","getThread","getContent","linkFiles","modifyThreads","modifyMessages","search","listLabels","createLabel","renameLabel","deleteLabel","restoreLabel","listRules","listDefaultRules","listRuleParts","createRule","changeRule","deleteRule","checkLimits","checkAccountLimits","putMadeUpRows","putBrowserRows","resolveAddresses","putManifest","prepareMessage","commitMessage"]`
+  - Settings: `calls: ["getClient","startup","words","listThreads","getThread","getContent","linkFiles","modifyThreads","modifyMessages","search","listLabels","createLabel","renameLabel","deleteLabel","restoreLabel","listRules","listDefaultRules","listRuleParts","createRule","changeRule","deleteRule","listContacts","createContact","changeContact","deleteContact","findContact","checkLimits","checkAccountLimits","putMadeUpRows","putBrowserRows","resolveAddresses","putManifest","prepareMessage","commitMessage"]`
 
 Published for other projects:
 
@@ -1500,7 +1505,7 @@ Connected from:
 Connects to:
 
 - core (http-api)
-  - Settings: `calls: ["getClient","startup","words","listThreads","getThread","getContent","linkFiles","modifyThreads","modifyMessages","search","listLabels","createLabel","renameLabel","deleteLabel","restoreLabel","listRules","listDefaultRules","listRuleParts","createRule","changeRule","deleteRule","checkLimits","checkAccountLimits","putMadeUpRows","putBrowserRows","resolveAddresses","putManifest","prepareMessage","commitMessage"]`
+  - Settings: `calls: ["getClient","startup","words","listThreads","getThread","getContent","linkFiles","modifyThreads","modifyMessages","search","listLabels","createLabel","renameLabel","deleteLabel","restoreLabel","listRules","listDefaultRules","listRuleParts","createRule","changeRule","deleteRule","listContacts","createContact","changeContact","deleteContact","findContact","checkLimits","checkAccountLimits","putMadeUpRows","putBrowserRows","resolveAddresses","putManifest","prepareMessage","commitMessage"]`
   - Receives: `RDK_API_CORE_URL`
 - people (user-pool)
   - Settings: `test_login: tester`

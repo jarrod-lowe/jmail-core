@@ -40,6 +40,8 @@ var (
 		{"LABELS", "", "labels"},
 		{"DEV", "", "devices"},
 		{"RULES", "", "rules"},
+		{"CONTACTS", "", "contacts"},
+		{"CA#", "", "addresses of contacts"},
 		{"DUE", "", "timers"},
 		{"MONTH#", "", "months of lists"},
 		{"VEC", "", "days of vectors"},
