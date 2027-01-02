@@ -20,7 +20,7 @@ import (
 const Most = 50
 
 // How long a text and what is looked for can be together, and the least that is sent of a text, however long that is. AWS counts
-// by 500 tokens, and more than that would cost more. These are bytes, as in some scripts a character is more than one token. In
+// in parts of 500 tokens, and 100 parts are one search. These are bytes, as in some scripts a character is more than one token. In
 // English they are the trial's characters.
 const (
 	maxLength = 1200

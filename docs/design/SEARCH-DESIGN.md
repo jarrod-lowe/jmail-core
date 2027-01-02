@@ -536,7 +536,8 @@ And these details:
 - **What a message says comes from the index,** with one `GetVectors`, as in the trial. That has up to 1 second of its own before the
   model's, and if it fails, the merged order stays too. A message that the index no longer has comes after the other 49.
 - **The 1,200 and 600 are bytes, not characters.** In English that is the same. In other scripts a character can be more than one
-  token, and over 500 tokens would cost more. **A search of over 600 bytes can still pass that,** and may cost double or more.
+  token. AWS counts a text in parts of 500 tokens, and 100 parts are the price of one search. So with 50 texts, even a long search of
+  1,000 characters, which can make two parts of each, should cost no more.
 - The connection to Oregon is kept between searches. The first search of a new copy of `api` has to open one within the second, so it
   may be the one that isn't reranked. How often is still to be measured.
 
