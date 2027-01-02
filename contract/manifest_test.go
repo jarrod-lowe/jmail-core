@@ -33,6 +33,16 @@ func TestFullManifestFillsTheType(t *testing.T) {
 	}
 }
 
+func TestManifestTakesEachIcon(t *testing.T) {
+	for _, icon := range []Icon{IconEnvelope, IconMessage, IconPen} {
+		m := goodManifest()
+		m.Icon = icon
+		if err := m.Validate(); err != nil {
+			t.Errorf("%s: %v", icon, err)
+		}
+	}
+}
+
 // withText gives a manifest another variable, with its phrases.
 func withText(m *Manifest, key string) {
 	m.Variables = append(m.Variables, Variable{Key: key, Kind: KindText})

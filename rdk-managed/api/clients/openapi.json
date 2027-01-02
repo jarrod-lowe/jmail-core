@@ -2466,7 +2466,8 @@
             "description": "The name of a picture. Each client draws its own",
             "enum": [
               "envelope",
-              "message"
+              "message",
+              "pen"
             ],
             "examples": [
               "message"

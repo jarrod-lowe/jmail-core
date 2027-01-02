@@ -465,6 +465,7 @@ type ManifestIcon string
 const (
 	ManifestIconEnvelope ManifestIcon = "envelope"
 	ManifestIconMessage  ManifestIcon = "message"
+	ManifestIconPen      ManifestIcon = "pen"
 )
 
 // ManifestTone is components.schemas.Manifest.properties.tone in the API's document.
