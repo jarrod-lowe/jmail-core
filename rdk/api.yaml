@@ -10,6 +10,7 @@ connections:
     - { profile: read-only, folder: mail }
   search: [{ profile: search }]
   embed: [{}] # every limit below allows this too, as it is no account's
+  rerank: [{}] # and this. It is in Oregon
   live: [{ profile: send }] # AWS can't hold this to one account, so the code has to name the right one
 limits:
   # It has no value of the caller's, as this is the same for everyone: nothing in it is private.

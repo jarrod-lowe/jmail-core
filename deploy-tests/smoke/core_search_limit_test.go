@@ -3,7 +3,7 @@
 //
 //	SEARCH_LIMIT=prove rdk-managed/pipeline/deploy-tests.sh test
 //
-// Until searches are reranked, all of them cost less than a US cent.
+// They are in quotes, so that they aren't reranked. So all of them cost less than a US cent, and not 40.
 package smoke_test
 
 import (
@@ -54,7 +54,7 @@ func searchPast(t *testing.T, searches int) (found, refused int) {
 	group.SetLimit(limitAtOnce)
 	for range searches {
 		group.Go(func() error {
-			reply := loggedIn(t).Search(searching(madeup.Account, "made up"))
+			reply := loggedIn(t).Search(searching(madeup.Account, `"made up"`))
 			reply.Answered()
 			fits(t, "search", reply)
 			switch reply.Status {

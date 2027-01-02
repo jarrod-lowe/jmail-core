@@ -4858,6 +4858,13 @@
             ],
             "type": "boolean"
           },
+          "reranked": {
+            "description": "Whether the best 50 messages are in the order that a second model gave them. If it is false, that model was slow or\ndown. The same threads are here, in an order that is often not as good, and the same search may do better later.\n\nIt is left out if no model was to order them: if the text has a code, an address or something in double quotes, if there\nwas no text, and if fewer than two messages were found\n",
+            "examples": [
+              true
+            ],
+            "type": "boolean"
+          },
           "results": {
             "description": "The best is first",
             "examples": [

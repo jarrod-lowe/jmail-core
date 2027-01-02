@@ -36,6 +36,7 @@ const pageSize = 2 // so that whoever lists indexes has to ask for the next page
 // What AWS takes, as "Limitations and restrictions" in its guide to S3 Vectors says.
 const (
 	maxAtOnce     = 500
+	maxGet        = 100
 	maxRequest    = 20 << 20
 	maxMetadata   = 100 << 10
 	maxFilterable = 40 << 10
@@ -179,12 +180,14 @@ func (v *Vectors) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		default:
 			reply(w, Object{})
 		}
-	case "GetIndex", "QueryVectors":
+	case "GetIndex", "QueryVectors", "GetVectors":
 		switch {
 		case index == nil:
 			refuse(w, "NotFoundException")
 		case request.Operation == "GetIndex":
 			reply(w, Object{"index": index})
+		case request.Operation == "GetVectors":
+			v.get(w, request)
 		default:
 			v.query(w, request, index)
 		}
@@ -192,6 +195,29 @@ func (v *Vectors) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		v.t.Errorf("the stand-in for S3 Vectors doesn't know %s", request.Operation)
 		refuse(w, "ValidationException")
 	}
+}
+
+// get gives vectors by their keys. It leaves out those that aren't there, as AWS does.
+func (v *Vectors) get(w http.ResponseWriter, r Request) {
+	var asked struct {
+		Keys           []string
+		ReturnMetadata bool
+	}
+	if !again(r.Body, &asked) || len(asked.Keys) == 0 || len(asked.Keys) > maxGet {
+		refuse(w, "ValidationException")
+		return
+	}
+	found := []any{}
+	for _, key := range asked.Keys {
+		if vector, ok := v.stored[r.Index()][key]; ok {
+			one := Object{"key": key}
+			if asked.ReturnMetadata {
+				one["metadata"] = vector.Metadata
+			}
+			found = append(found, one)
+		}
+	}
+	reply(w, Object{"vectors": found})
 }
 
 // put stores vectors, if AWS would take all of them.

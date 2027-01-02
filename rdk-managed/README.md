@@ -282,6 +282,11 @@ nothing is deployed yet, run `rdk apply --allow-renames`.
   - path of the addresses that projects publish for each other: `/published/test/`
   - path of the addresses that it publishes: `/published/test/jmail-core/`
 
+### rerank
+
+- test
+  - inference profile: `jmail-core-test-rerank`
+
 ### search
 
 - test
@@ -939,6 +944,13 @@ connects to. A cross-Region profile of AWS's runs each call in one of several Re
 - Region: `ap-southeast-2`
 - Connected from: `api`, `enrich`
 
+### rerank model
+
+- Description: Puts what a search found in a better order
+- Model: `cohere.rerank-v3-5:0`
+- Region: `us-west-2`
+- Connected from: `api`
+
 ## APIs
 
 Each call goes to one function, and AWS lets in only a request that is signed by a role which may
@@ -1177,6 +1189,8 @@ Connects to:
 - main (dynamodb-table)
   - Settings: `profile: read-only`, `rows: ["LOGIN#*","MODULES"]`
   - Receives: `MAIN_TABLE_ARN`, `MAIN_TABLE_NAME`
+- rerank (ai-model)
+  - Receives: `RERANK_PROFILE_ARN`, `RERANK_REGION`
 - search (vector-bucket)
   - Settings: `profile: search`
   - Receives: `SEARCH_VECTOR_BUCKET_ARN`, `SEARCH_VECTOR_BUCKET_NAME`
@@ -1186,23 +1200,23 @@ invocation, and never those of its role, which can do all of the above:
 
 - manifests: What each type registered, to read, and nothing else. None of it is an account's
   - Allows, on main: `profile: read-only`, `rows: ["MODULES"]`
-  - Allows, as every limit here does, the use of: embed, live
+  - Allows, as every limit here does, the use of: embed, live, rerank
 - one-account: The rows of one of the caller's accounts, and nothing else
   - Allows, on main: `profile: read-write`, `rows: ["A#${account}#*"]`
-  - Allows, as every limit here does, the use of: embed, live
+  - Allows, as every limit here does, the use of: embed, live, rerank
   - `${account}` is an id from the caller's own rows of main, which are read for each call: what follows `ACCT#` in the sort key, where the partition key is `LOGIN#${token.iss}#${token.sub}`
 - own-login: The rows of the caller's own login, to read, and nothing else. They say which user it is
   - Allows, on main: `profile: read-only`, `rows: ["LOGIN#${issuer}#${subject}"]`
-  - Allows, as every limit here does, the use of: embed, live
+  - Allows, as every limit here does, the use of: embed, live, rerank
   - `${issuer}` is the claim `iss` of the login token, which the API has checked
   - `${subject}` is the claim `sub` of the login token, which the API has checked
 - search-index: Searching the index of one of the caller's accounts, and nothing else
   - Allows, on search: `index: ${account}-*`, `profile: search`
-  - Allows, as every limit here does, the use of: embed, live
+  - Allows, as every limit here does, the use of: embed, live, rerank
   - `${account}` is an id from the caller's own rows of main, which are read for each call: what follows `ACCT#` in the sort key, where the partition key is `LOGIN#${token.iss}#${token.sub}`
 - stored-files: Listing and reading the files of one of the caller's accounts, and nothing else
   - Allows, on files: `folder: mail/${account}`, `profile: read-only`
-  - Allows, as every limit here does, the use of: embed, live
+  - Allows, as every limit here does, the use of: embed, live, rerank
   - `${account}` is an id from the caller's own rows of main, which are read for each call: what follows `ACCT#` in the sort key, where the partition key is `LOGIN#${token.iss}#${token.sub}`
 
 ### clients (lambda)
@@ -1488,6 +1502,12 @@ Published for other projects:
 - `login/login-url`, by addresses
 - `login/web-client-id`, by addresses
 - `login/web-test-login`, by addresses
+
+### rerank (ai-model)
+
+Connected from:
+
+- api (lambda)
 
 ### search (vector-bucket)
 

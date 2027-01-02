@@ -27,7 +27,8 @@
     "api": {
       "access_policies": {
         "embed": "${module.embed.policy}",
-        "live": "${module.live.policy}"
+        "live": "${module.live.policy}",
+        "rerank": "${module.rerank.policy}"
       },
       "alarm_topic": "${var.deployment.alarm_topic}",
       "connection_values": {
@@ -40,6 +41,8 @@
         "LIVE_URL": "${module.live.url}",
         "MAIN_TABLE_ARN": "${module.main.arn}",
         "MAIN_TABLE_NAME": "${module.main.name}",
+        "RERANK_PROFILE_ARN": "${module.rerank.arn}",
+        "RERANK_REGION": "${module.rerank.region}",
         "SEARCH_VECTOR_BUCKET_ARN": "${module.search.arn}",
         "SEARCH_VECTOR_BUCKET_NAME": "${module.search.name}"
       },
@@ -1235,6 +1238,14 @@
     "rdk_subscribe_index_events_0": {
       "source": "./modules/queue/subscriber",
       "subscription": "${module.index.subscriptions[\"events/0\"]}"
+    },
+    "rerank": {
+      "cross_region": false,
+      "description": "Puts what a search found in a better order",
+      "model": "cohere.rerank-v3-5:0",
+      "name": "${replace(replace(var.names[\"rerank\"][\"name\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
+      "region": "us-west-2",
+      "source": "./modules/ai-model"
     },
     "search": {
       "description": "What search looks through, in one index for each account. It can all be made again from the stored messages",
