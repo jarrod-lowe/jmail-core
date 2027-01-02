@@ -274,7 +274,7 @@ And these details:
 
 #### Filters
 
-Agreed with the owner on 2027-01-02, for step 6.8 of the plan. Dates and sender are **done in test (2027-01-02).** The rest is **built,** and still to be tried in AWS.
+Agreed with the owner on 2027-01-02, for step 6.8 of the plan. **Done in test (2027-01-02),** with [the scores of its proof](#the-proof).
 
 - **A message has to fit all of them.** A sender is a whole address, and a search can name up to 10, any of which fits. It is
   compared as the message's type wrote it, capital letters included. Domains and people come with 6.9.
@@ -303,11 +303,13 @@ These are about the thread, and the index has none of them. So core looks up whi
 - **Trash and spam are searched only if they are named.** Threads there are in no other list, so then core reads only the lists of
   the places.
 - **Core reads which threads each list has,** and takes the shortest that will do. It reads those threads, and keeps the ones that fit
-  everything. Then it reads which messages they have in the time. All of these reads are consistent, so a change counts at once.
+  everything. Then it reads which messages they have in the time. A thread with one or two messages names them in its own row, so
+  only longer ones take another read. All of these reads are consistent, so a change counts at once.
 - **Up to 500 messages are named in the search, up to 50 in each query,** together with the sender and the times. So none is left out, and
   there is no `completeBackTo`. If there are none, there is no query and nothing is asked of the model.
   - What is found by meaning is merged by distance. What is found by words is merged by the sum of the scores of its fields. AWS
-    doesn't say how it orders them itself, so that is **still to be compared with AWS's own order**.
+    doesn't say how it orders them itself, but that gave AWS's own order for all of 8 questions in test (2027-01-02), and a filter
+    didn't change any score.
   - A lookup of up to 50 messages is one query, as always. With more, AWS can't merge the groups, so what has the words comes first, and
     then the rest by meaning.
   - By meaning, a query names messages that have up to 100 vectors between them, or one message with more, as more could hide some.
@@ -351,7 +353,22 @@ for `SEARCH_PROOF=filters rdk-managed/pipeline/deploy-tests.sh test`. It stores 
 vectors, in the made-up account `madeup4`, as they would change the scores above. The proof writes that account's rows itself, so
 it needs an AWS login that can write to test's table. The tests' login is a member only while it runs. Storing the messages costs
 about 15 US cents, worked out and not measured. Then it asks about ten questions: over all dates, from a sender with many
-messages, with a label on 50 messages among near misses without it, and in a place with over 500. **It hasn't run yet.**
+messages, with a label on 50 messages among near misses without it, and in a place with over 500.
+
+**It passed** (test, 2027-01-02): each question found its message, and the replies said how far back the search went, or
+`incomplete`, just where they should. To store 1,553 messages took 2 minutes and 47 seconds. In `api`, with 256 MB:
+
+| Search | Took |
+| --- | --- |
+| Of one second, so with one window | 0.35 to 0.63 seconds |
+| From a sender with many messages | 0.5 |
+| Over all dates, with over 3,000 vectors | 0.6 to 1 |
+| With a label on 50 messages | 0.9 to 1.3 |
+| In a place with over 500 messages | 0.8 |
+| In a place, with over 400 messages in the time | **2.4 and 4.7** |
+
+The last was slow because core read the messages of each thread on its own. Since then it does that only for threads with more than
+two messages, and that is still to be timed in test.
 
 ### 1. Decide what kind of search it is
 

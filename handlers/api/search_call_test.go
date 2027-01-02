@@ -259,11 +259,17 @@ func TestSearchThatMayMissSome(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var some []rows.Item
+	client := dynamodb.NewFromConfig(config)
+	thread, err := rows.ReadBatch(t.Context(), client, threadstest.Table, []rows.Item{rows.ThreadKey("a1", f.thread)}, nil)
+	if err != nil || len(thread) != 1 {
+		t.Fatalf("there are %d threads, and the error %v", len(thread), err)
+	}
+	thread[0]["count"] = rows.Number(502)
+	some := thread
 	for i := range 501 {
 		some = append(some, rows.MessageInThread("a1", f.thread, threadstest.ID(i), threadstest.At))
 	}
-	if err := rows.PutAll(t.Context(), dynamodb.NewFromConfig(config), threadstest.Table, some); err != nil {
+	if err := rows.PutAll(t.Context(), client, threadstest.Table, some); err != nil {
 		t.Fatal(err)
 	}
 	if got, reply := searchWith(t, f, `{"text":"roof","filters":{"places":["inbox"]}}`); len(got.Results) != 1 || got.Incomplete == nil || got.CompleteBackTo != nil {

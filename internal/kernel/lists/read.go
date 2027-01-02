@@ -36,6 +36,7 @@ type Thread struct {
 	About            *contract.About
 	Unread           bool
 	FirstAt, LastAt  time.Time // of its first message and its last. No FirstAt if its row doesn't say
+	First, Last      string    // the IDs of those, or none if its row doesn't say
 	Count            int64
 	Types            map[string]int64 // how many messages of each type
 	Arrived          int64            // the number of the last message that came in
@@ -55,10 +56,13 @@ type Label struct {
 type Person struct{ Kind, Value, Name string }
 
 // Shown are the parts of a thread's row that Show needs.
-var Shown = []string{rows.PK, rows.Rev, "subject", "preview", "people", NewestIn, "unread", first, "lastAt", "count", "types", arrived, Labels, timer}
+var Shown = []string{rows.PK, rows.Rev, "subject", "preview", "people", NewestIn, "unread", first, last, "lastAt", "count", "types", arrived, Labels, timer}
 
-// first is, in a thread's row, the position of its first message.
-const first = "first"
+// first and last are, in a thread's row, the positions of its first message and its last.
+const (
+	first = "first"
+	last  = "last"
+)
 
 // IDs gives which threads are in a list whose last message is from then on, the newest first. It may give the same one twice,
 // if that changes at the time. If there are more than most, it gives one more than that, and so has to read only that many.
@@ -156,13 +160,14 @@ func Show(account string, row rows.Item) (Thread, error) {
 		Unread: unread(row) == 1, LastAt: at.UTC(), Count: number(row["count"]), Place: Place(row), Arrived: Arrived(row), Types: map[string]int64{},
 		Timer: TimerOf(row),
 	}
-	if at, _, ok := strings.Cut(text(row[first]), "#"); ok {
+	if at, id, ok := strings.Cut(text(row[first]), "#"); ok {
 		ms, err := strconv.ParseInt(at, 10, 64)
 		if err != nil {
 			return Thread{}, errors.New("the time of a thread's first message can't be read")
 		}
-		thread.FirstAt = time.UnixMilli(ms).UTC()
+		thread.FirstAt, thread.First = time.UnixMilli(ms).UTC(), id
 	}
+	_, thread.Last, _ = strings.Cut(text(row[last]), "#")
 	thread.SenderKind, thread.About = Sender(row[NewestIn])
 	people, _ := row["people"].(*types.AttributeValueMemberL)
 	if people != nil {

@@ -304,6 +304,38 @@ func TestLongMessagesToName(t *testing.T) {
 	}
 }
 
+// Of a thread with up to two messages, its own row names them, so nothing else is read.
+func TestFew(t *testing.T) {
+	first, last := late.Add(-time.Hour), late
+	two := lists.Thread{First: "a", FirstAt: first, Last: "b", LastAt: last, Count: 2}
+	one := lists.Thread{First: "a", FirstAt: last, Last: "a", LastAt: last, Count: 1}
+	for name, c := range map[string]struct {
+		thread        lists.Thread
+		since, before time.Time
+		want          string
+		known         bool
+	}{
+		"one":               {thread: one, want: "a", known: true},
+		"one, since then":   {thread: one, since: last, want: "a", known: true},
+		"one, before then":  {thread: one, before: last, known: true},
+		"two":               {thread: two, want: "b a", known: true},
+		"two, since":        {thread: two, since: first.Add(time.Second), want: "b", known: true},
+		"two, before":       {thread: two, before: last, want: "a", known: true},
+		"two, neither":      {thread: two, since: first.Add(time.Second), before: last, known: true},
+		"three":             {thread: lists.Thread{First: "a", Last: "b", Count: 3}},
+		"none":              {thread: lists.Thread{First: "a", Last: "a"}},
+		"no first":          {thread: lists.Thread{Last: "a", Count: 1}},
+		"no last":           {thread: lists.Thread{First: "a", Count: 1}},
+		"one, but two IDs":  {thread: lists.Thread{First: "a", Last: "b", Count: 1}},
+		"two, but the same": {thread: lists.Thread{First: "a", Last: "a", Count: 2}},
+	} {
+		got, known := few(c.thread, searchindex.Filter{Since: c.since, Before: c.before})
+		if strings.Join(got, " ") != c.want || known != c.known {
+			t.Errorf("%s: it has %v, and it is known: %v", name, got, known)
+		}
+	}
+}
+
 // With very many threads in a list, another that is short will do, and then none is left out.
 func TestTheShortestList(t *testing.T) {
 	w := newWorld(t)

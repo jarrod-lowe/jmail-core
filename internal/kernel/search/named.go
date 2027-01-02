@@ -85,14 +85,14 @@ func (s Search) named(ctx context.Context, filter searchindex.Filter, wanted Wan
 	if err != nil {
 		return nil, false, err
 	}
-	var fit []string
+	var fit []lists.Thread
 	var sure int64 // messages that are in the time
 	for _, id := range candidates {
 		thread, ok := shown[id]
 		if !ok || !filter.Before.IsZero() && !thread.FirstAt.Before(filter.Before) {
 			continue
 		}
-		fit = append(fit, id)
+		fit = append(fit, thread)
 		if !thread.FirstAt.IsZero() && !thread.FirstAt.Before(filter.Since) && (filter.Before.IsZero() || thread.LastAt.Before(filter.Before)) {
 			sure += thread.Count
 		}
@@ -104,12 +104,17 @@ func (s Search) named(ctx context.Context, filter searchindex.Filter, wanted Wan
 	var total atomic.Int64
 	group, each := errgroup.WithContext(ctx)
 	group.SetLimit(atOnce)
-	for i, id := range fit {
+	for i, thread := range fit {
+		if ids, known := few(thread, filter); known {
+			found[i] = ids
+			total.Add(int64(len(ids)))
+			continue
+		}
 		group.Go(func() (err error) {
 			if total.Load() > maxNamed {
 				return nil
 			}
-			found[i], err = threads.MessageIDs(each, s.Rows, s.Table, s.Account, id, filter.Since, filter.Before, maxNamed+1)
+			found[i], err = threads.MessageIDs(each, s.Rows, s.Table, s.Account, thread.ID, filter.Since, filter.Before, maxNamed+1)
 			total.Add(int64(len(found[i])))
 			return err
 		})
@@ -126,6 +131,24 @@ func (s Search) named(ctx context.Context, filter searchindex.Filter, wanted Wan
 		return nil, false, err
 	}
 	return messages, true, nil
+}
+
+// few gives the messages of a thread that are in the time of the filter, if its own row names all that it has: up to two. Most
+// threads are so short, and one read for each of hundreds would take seconds.
+func few(thread lists.Thread, filter searchindex.Filter) (ids []string, known bool) {
+	if thread.First == "" || thread.Last == "" || thread.Count != 1 && thread.Count != 2 || (thread.Count == 1) != (thread.First == thread.Last) {
+		return nil, false
+	}
+	in := func(at time.Time) bool {
+		return !at.Before(filter.Since) && (filter.Before.IsZero() || at.Before(filter.Before))
+	}
+	if in(thread.LastAt) {
+		ids = append(ids, thread.Last)
+	}
+	if thread.Count == 2 && in(thread.FirstAt) {
+		ids = append(ids, thread.First)
+	}
+	return ids, true
 }
 
 // sized reads how many vectors each message has.

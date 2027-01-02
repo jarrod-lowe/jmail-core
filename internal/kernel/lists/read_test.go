@@ -75,6 +75,7 @@ func TestRead(t *testing.T) {
 	store(t, client, "bin", full("bin", newest.Add(time.Hour), true, labels.Trash))
 	row := full("new", newest, true, labels.Inbox, "l1")
 	row["first"] = rows.Text(rows.Position(newest.Add(-time.Hour), "m1"))
+	row["last"] = rows.Text(rows.Position(newest, "m2"))
 	row[NewestIn] = &types.AttributeValueMemberM{Value: rows.Item{
 		"last": rows.Text("1#a"), "senderKind": rows.Text("bulk"), "about": &types.AttributeValueMemberM{Value: rows.Item{
 			"key": rows.Text("k"), "name": rows.Text("A thing"), "state": rows.Text("good"),
@@ -97,6 +98,7 @@ func TestRead(t *testing.T) {
 	}
 	want := Thread{
 		ID: "new", Rev: rev, Subject: "About new", Preview: "Hello", Unread: true, FirstAt: newest.Add(-time.Hour), LastAt: newest, Count: 2, Arrived: 2,
+		First: "m1", Last: "m2",
 		People: []Person{{"madeup", "someone", "Someone"}, {"madeup", "other", ""}}, SenderKind: contract.SenderBulk,
 		About: &contract.About{Key: "k", Name: "A thing", State: contract.StateGood},
 		Types: map[string]int64{"madeup": 2}, Place: labels.Inbox,
