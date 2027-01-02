@@ -1290,6 +1290,12 @@ type SearchResults struct {
 	// the `places`, `labels`, `unread` and `flagged`, so threads that don't were left out of what was found. Narrower
 	// filters or times help
 	Incomplete *bool `json:"incomplete,omitzero"`
+	// Whether the best 50 messages are in the order that a second model gave them. If it is false, that model was slow or
+	// down. The same threads are here, in an order that is often not as good, and the same search may do better later.
+	//
+	// It is left out if no model was to order them: if the text has a code, an address or something in double quotes, if there
+	// was no text, and if fewer than two messages were found
+	Reranked *bool `json:"reranked,omitzero"`
 }
 
 // SenderKind is components.schemas.SenderKind in the API's document.

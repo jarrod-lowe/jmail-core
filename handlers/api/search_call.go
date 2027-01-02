@@ -60,7 +60,8 @@ func (h *Handler) Search(ctx context.Context, request api.SearchRequest, caller 
 	}
 	found, err := search.Search{
 		Account: request.Acct, Table: h.table, Model: h.model, Rows: client,
-		Models: bedrockruntime.NewFromConfig(index, func(o *bedrockruntime.Options) { o.Region = h.region }),
+		Models:      bedrockruntime.NewFromConfig(index, func(o *bedrockruntime.Options) { o.Region = h.region }),
+		RerankModel: h.rerank, Reranker: bedrockruntime.NewFromConfig(index, func(o *bedrockruntime.Options) { o.Region = h.oregon }),
 		Index: searchindex.Searcher{
 			Client: s3vectors.NewFromConfig(index), Bucket: h.search, Account: request.Acct, Language: settings.Language,
 		},
@@ -79,7 +80,7 @@ func (h *Handler) Search(ctx context.Context, request api.SearchRequest, caller 
 		}
 		results[i] = api.SearchResult{Thread: listed(t.Thread), Messages: t.Messages, FoundBy: by}
 	}
-	body := api.SearchResults{Results: results, SearchedByMeaning: found.ByMeaning}
+	body := api.SearchResults{Results: results, SearchedByMeaning: found.ByMeaning, Reranked: found.Reranked}
 	if !found.BackTo.IsZero() {
 		body.CompleteBackTo = new(found.BackTo.UTC())
 	}

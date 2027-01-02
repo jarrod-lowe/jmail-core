@@ -23,6 +23,7 @@ import (
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/quota"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/searchindex"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/threads/threadstest"
+	"github.com/jarrod-lowe/jmail-core/internal/reranktest"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
 	"github.com/jarrod-lowe/jmail-core/internal/titantest"
 	"github.com/jarrod-lowe/jmail-core/internal/vectortest"
@@ -37,13 +38,14 @@ type finder struct {
 	message, thread string
 	vectors         *vectortest.Vectors
 	titan           *titantest.Titan
+	reranker        *reranktest.Reranker
 }
 
 func newFinder(t *testing.T) *finder {
 	t.Helper()
 	w := threadstest.New(t, "a1")
 	stored := w.Store(contract.Content{}, nil)
-	f := &finder{newReader(t, w), stored.MessageID, stored.ThreadID, vectortest.New(t), titantest.New(t)}
+	f := &finder{newReader(t, w), stored.MessageID, stored.ThreadID, vectortest.New(t), titantest.New(t), reranktest.New(t)}
 	client := s3vectors.NewFromConfig(f.vectors.Config())
 	if _, err := searchindex.Ensure(t.Context(), client, "made-up-vectors", "a1", "en"); err != nil {
 		t.Fatal(err)
@@ -62,7 +64,7 @@ func (f *finder) SearchIndex(_ context.Context, id string) (aws.Config, error) {
 		return aws.Config{}, limits.ErrRefused
 	}
 	none := http.NotFoundHandler()
-	return awstest.New(f.t, none, none).WithVectors(f.vectors).WithModels(f.titan).Config(), nil
+	return awstest.New(f.t, none, none).WithVectors(f.vectors).WithModels(f.titan).WithOregon(f.reranker).Config(), nil
 }
 
 func searchFor(t *testing.T, caller limits.Limits, text string) (calls.SearchResults, apitest.Reply) {
@@ -116,6 +118,30 @@ func TestSearchWithoutTheModel(t *testing.T) {
 	}
 	if got, reply := searchFor(t, f, "tiles"); len(got.Results) != 0 || reply.Body != `{"results":[],"searchedByMeaning":false}` {
 		t.Errorf("the reply is %s", reply.Body)
+	}
+}
+
+// With one message, there is nothing to put in order.
+func TestSearchSaysWhetherItIsReranked(t *testing.T) {
+	f := newFinder(t)
+	if _, reply := searchFor(t, f, "roof"); strings.Contains(reply.Body, "reranked") {
+		t.Errorf("with one message the reply is %s", reply.Body)
+	}
+	other := f.world.Store(contract.Content{}, func(e *contract.Envelope, _ *[]intake.File) { e.DedupeKey = "other" }).MessageID
+	if err := searchindex.Put(t.Context(), s3vectors.NewFromConfig(f.vectors.Config()), "made-up-vectors", "a1", "en",
+		searchindex.Message{ID: other, Type: "madeup", At: threadstest.At, Text: "tiles"}, []chunks.Chunk{{Key: "0"}}, [][]float32{titantest.Vector("tiles")},
+	); err != nil {
+		t.Fatal(err)
+	}
+	if got, reply := searchFor(t, f, "roof"); len(got.Results) != 2 || got.Reranked == nil || !*got.Reranked {
+		t.Errorf("the reply is %s", reply.Body)
+	}
+	if got, reply := searchFor(t, f, `"roof"`); len(got.Results) != 2 || got.Reranked != nil {
+		t.Errorf("for a phrase the reply is %s", reply.Body)
+	}
+	f.reranker.Refuse = "AccessDeniedException"
+	if got, reply := searchFor(t, f, "roof"); reply.Status != http.StatusOK || len(got.Results) != 2 || got.Reranked == nil || *got.Reranked {
+		t.Errorf("without the model the reply is %d %s", reply.Status, reply.Body)
 	}
 }
 
@@ -174,7 +200,7 @@ func TestListingBySender(t *testing.T) {
 			e.Participants = []contract.Participant{{Role: contract.RoleFrom, Address: contract.Address{Kind: "madeup", Value: "sam@madeup.example"}}}
 		}).MessageID
 	}
-	f := &finder{reader: newReader(t, w), vectors: vectortest.New(t), titan: titantest.New(t)}
+	f := &finder{reader: newReader(t, w), vectors: vectortest.New(t), titan: titantest.New(t), reranker: reranktest.New(t)}
 	got, reply := searchWith(t, f, `{"filters":{"from":[{"kind":"madeup","value":"sam@madeup.example"}]}}`)
 	if len(got.Results) != 50 || got.Results[0].Messages[0] != last || got.Results[0].FoundBy == nil || len(got.Results[0].FoundBy) != 0 ||
 		got.SearchedByMeaning || !strings.Contains(reply.Body, `"completeBackTo":"2026-12-30T00:15:01Z"`) {

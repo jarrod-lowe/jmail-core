@@ -127,7 +127,8 @@ const (
 	After        // it was done
 )
 
-// AWS stands in for DynamoDB and S3 at one address, and for S3 Vectors and Bedrock if it is given those.
+// AWS stands in for DynamoDB and S3 at one address, and for S3 Vectors and Bedrock if it is given those. Bedrock in Oregon is
+// apart, as it has another model.
 type AWS struct {
 	config  aws.Config
 	mu      sync.Mutex
@@ -135,6 +136,7 @@ type AWS struct {
 	fault   func(request int) Fault
 	vectors http.Handler
 	models  http.Handler
+	oregon  http.Handler
 }
 
 // New starts it.
@@ -148,7 +150,7 @@ func New(t testing.TB, dynamo, s3 http.Handler) *AWS {
 		if a.fault != nil {
 			fault = a.fault(a.count)
 		}
-		vectors, models := a.vectors, a.models
+		vectors, models, oregon := a.vectors, a.models, a.oregon
 		a.mu.Unlock()
 		if fault == Before {
 			panic(http.ErrAbortHandler)
@@ -162,6 +164,9 @@ func New(t testing.TB, dynamo, s3 http.Handler) *AWS {
 		}
 		if models != nil && strings.Contains(r.Header.Get("Authorization"), "/bedrock/") {
 			to = models
+		}
+		if oregon != nil && strings.Contains(r.Header.Get("Authorization"), "/us-west-2/bedrock/") {
+			to = oregon
 		}
 		if fault == After {
 			to.ServeHTTP(httptest.NewRecorder(), r)
@@ -197,6 +202,14 @@ func (a *AWS) WithModels(models http.Handler) *AWS {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.models = models
+	return a
+}
+
+// WithOregon adds a stand-in for Bedrock in Oregon.
+func (a *AWS) WithOregon(models http.Handler) *AWS {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.oregon = models
 	return a
 }
 

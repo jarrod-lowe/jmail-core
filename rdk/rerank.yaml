@@ -1,0 +1,5 @@
+kind: ai-model
+name: rerank
+description: Puts what a search found in a better order
+model: cohere.rerank-v3-5:0
+region: us-west-2 # Oregon, as Sydney has no such model: see "The Oregon exception" in docs/design/SEARCH-DESIGN.md

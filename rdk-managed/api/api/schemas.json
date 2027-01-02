@@ -4600,6 +4600,9 @@
           ],
           "type": "boolean"
         },
+        "reranked": {
+          "type": "boolean"
+        },
         "results": {
           "items": {
             "$ref": "#/$defs/schema.SearchResult"

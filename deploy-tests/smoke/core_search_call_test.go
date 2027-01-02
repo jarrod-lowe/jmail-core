@@ -3,7 +3,8 @@
 //
 //	rdk-managed/pipeline/deploy-tests.sh <environment>
 //
-// Each search costs a little, as it asks the model for a vector. Each run leaves a small message in a made-up account, as
+// Each search costs a little, as it asks the model for a vector. One that is reranked costs 0.2 US cents, so what only waits for
+// the index searches in quotes, which isn't. Each run leaves a small message in a made-up account, as
 // nothing may delete it yet.
 package smoke_test
 
@@ -33,6 +34,7 @@ type searchResults struct {
 	SearchedByMeaning bool       `json:"searchedByMeaning"`
 	CompleteBackTo    *time.Time `json:"completeBackTo"`
 	Incomplete        bool       `json:"incomplete"`
+	Reranked          *bool      `json:"reranked"` // nil if it wasn't to be
 }
 
 func searching(account, text string) smoke.CoreSearchRequest {
@@ -113,15 +115,15 @@ func TestCoreSearchFindsANewMessage(t *testing.T) {
 		t.Fatal(err)
 	}
 	// It is in the index within seconds, or a little more just after a deployment.
-	for try := 1; !search(t, "where is the "+word).has(stored); try++ {
+	for try := 1; !search(t, `"`+word+`"`).has(stored); try++ {
 		if try == 15 {
-			t.Fatal("a search doesn't find the message by its words")
+			t.Fatal("a search in quotes doesn't find the message by its words")
 		}
 		time.Sleep(4 * time.Second)
 	}
-	// In quotes, AWS merges what it finds.
-	if !search(t, `"`+word+`"`).has(stored) {
-		t.Error("a search in quotes doesn't find the message by its words")
+	// In quotes, AWS merges what it finds. This is the other way.
+	if !search(t, "where is the "+word).has(stored) {
+		t.Error("a search doesn't find the message by its words")
 	}
 }
 
@@ -153,9 +155,10 @@ func fromSender(sender string, more map[string]any) map[string]any {
 }
 
 // untilTwo waits until the index has both messages of a sender. By meaning, all that fits a filter is found, whatever it says.
+// The text is in quotes, so that waiting costs next to nothing.
 func untilTwo(t *testing.T, sender, text string) {
 	t.Helper()
-	for try := 1; len(searchWith(t, map[string]any{"text": text, "filters": fromSender(sender, nil)}).Results) != 2; try++ {
+	for try := 1; len(searchWith(t, map[string]any{"text": `"` + text + `"`, "filters": fromSender(sender, nil)}).Results) != 2; try++ {
 		if try == 15 {
 			t.Fatal("a search doesn't find both messages of the sender")
 		}
@@ -204,7 +207,16 @@ func TestCoreSearchFilters(t *testing.T) {
 	}
 
 	// The account has more than one window has, and these two are among its oldest.
-	got := searchWith(t, map[string]any{"text": "the marmalade on the top shelf", "filters": map[string]any{"since": "2025-01-01T00:00:00Z"}})
+	long := map[string]any{"text": "the marmalade on the top shelf", "filters": map[string]any{"since": "2025-01-01T00:00:00Z"}}
+	got := searchWith(t, long)
+	// Search answers without the second model too, so nobody would notice if that never worked. It can be slow once or twice.
+	for try := 1; got.Reranked == nil || !*got.Reranked; try++ {
+		if try == 3 {
+			t.Error("no search is reranked")
+			break
+		}
+		got = searchWith(t, long)
+	}
 	if !slices.Contains(got.ids(), older) {
 		t.Error("a search of a long time doesn't find the message")
 	}

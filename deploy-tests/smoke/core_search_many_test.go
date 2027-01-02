@@ -9,7 +9,7 @@
 // It writes the rows of an account of its own, and makes the tests' login a member of that while it runs.
 //
 // The first time, it stores about 1,600 short messages in that account, which stay there. That takes minutes and costs about
-// 15 US cents. After that it asks about ten questions, each about a thousandth of a cent.
+// 15 US cents. After that it asks about ten questions, which are 2 US cents, as nearly all are reranked.
 package smoke_test
 
 import (

@@ -394,6 +394,9 @@ first, with no second page. [What was agreed](../SEARCH-DESIGN.md#in-production)
 - Each result has the `thread`, as in a list, the IDs of up to 10 `messages` of it that fit, and `foundBy`: `words`, `meaning` or
   both.
 - `searchedByMeaning` is false if the search by meaning didn't work, and only words were looked for.
+- `reranked` (6.11) is true if the best 50 messages are in the order of [the second model](../SEARCH-DESIGN.md#6-rerank), and false if that was slow
+  or down. Then the same threads are there, in the order from before it. It is left out if nothing was to be reranked: for a code, an address or
+  a phrase in quotes, with no `text`, or with fewer than two messages.
 - Threads in trash and spam are left out, unless `places` names those.
 - `filters` (6.8) has `from`, up to 10 addresses, and `since` and `before`, for a message's `sortAt`. For its thread as it is now, it has
   `places`, of which it is in one, `labels`, the account's own, all of which it has, and `unread` and `flagged`, which can only be true. A
@@ -414,7 +417,7 @@ The rest is for later: `POST /search` with text, filters, `as` (threads or messa
   and marks matches.
 - **Filter counts:** by date from the daily rows, by sender or person from their address rows.
 - **The reply says what was left out:** `completeBackTo`, as above,
-  `reranked: false` if the reranker was slow or down, and `incomplete`, as above, or when a label is still being indexed (6.29).
+  `reranked: false`, as above, and `incomplete`, as above, or when a label is still being indexed (6.29).
 - **Reranking runs in Oregon for every account** (the owner, 2026-12-26). Lookups are never sent.
 
 ## Speed
