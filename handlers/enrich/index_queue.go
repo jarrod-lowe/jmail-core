@@ -105,7 +105,8 @@ func (h *Handler) open(ctx context.Context, id string, caller limits.Limits) (*a
 
 // add puts a message in the index as it is now. Two can do this at once with two versions of it. Whoever finds that it changed
 // meanwhile does it again, so the last to finish leaves what it says now. One that fails may have put an older version there after
-// another marked the newer one, so its next try doesn't go by the mark of a message that can change.
+// another marked the newer one, so its next try doesn't go by the mark of a message that can change. Versions are told apart
+// by their envelopes, as a message that is changed back has the same content as before.
 func (a *account) add(ctx context.Context, id string, isRetry bool, log *slog.Logger) error {
 	for again := false; ; again = true {
 		message, err := threads.ReadMessage(ctx, a.messages, a.table, a.id, id)
@@ -117,7 +118,7 @@ func (a *account) add(ctx context.Context, id string, isRetry bool, log *slog.Lo
 			return without("read a message", err)
 		}
 		if !again && !(isRetry && message.CanChange) {
-			done, err := searchindex.Marked(ctx, a.messages, a.table, a.id, id, message.Version(), !message.EditedAt.IsZero(), a.index)
+			done, err := searchindex.Marked(ctx, a.messages, a.table, a.id, id, message.Envelope, !message.EditedAt.IsZero(), a.index)
 			if err != nil {
 				return err
 			}
@@ -133,7 +134,7 @@ func (a *account) add(ctx context.Context, id string, isRetry bool, log *slog.Lo
 			return nil
 		}
 		now, err := threads.ReadMessage(ctx, a.messages, a.table, a.id, id)
-		if errors.Is(err, threads.ErrNotFound) || err == nil && now.Version() == message.Version() {
+		if errors.Is(err, threads.ErrNotFound) || err == nil && now.Envelope == message.Envelope {
 			return nil
 		}
 		if err != nil {
@@ -169,7 +170,7 @@ func (a *account) addVersion(ctx context.Context, message threads.Message, log *
 		}
 	}
 	if err := searchindex.Mark(
-		ctx, a.messages, a.table, a.id, message.ID, message.Version(), a.index, len(of), time.Now(),
+		ctx, a.messages, a.table, a.id, message.ID, message.Envelope, a.index, len(of), time.Now(),
 	); err != nil {
 		return err
 	}

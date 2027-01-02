@@ -465,7 +465,7 @@ func TestAChangedMessageIsIndexedAgain(t *testing.T) {
 	if len(w.titan.Texts()) != asked {
 		t.Error("it paid for the same text twice")
 	}
-	if mark := w.mark(note.MessageID); !reflect.DeepEqual(mark["content"], rows.Text(note.Version)) {
+	if mark := w.mark(note.MessageID); mark["envelope"] == nil || mark["content"] != nil {
 		t.Errorf("the mark is %v", mark)
 	}
 	note = w.writes("Another", "other", &note)
@@ -481,7 +481,7 @@ func TestAMarkWithoutAVersion(t *testing.T) {
 			t.Fatal(err)
 		}
 		mark := w.mark(message)
-		delete(mark, "content")
+		delete(mark, "envelope")
 		w.Put(mark)
 		if lines, err := index(t, w, fmt.Sprintf(stored, message)); err != nil || len(lines) != 1 || lines[0]["msg"] != "a message is indexed already" {
 			t.Errorf("it logged %v, with the error %v", lines, err)
@@ -564,6 +564,36 @@ func TestAnOldTextThatIsLeftBehindGoesWithTheNextTry(t *testing.T) {
 	}
 	if body, _ := w.has(note.MessageID); body != "three" {
 		t.Errorf("the index has %q", body)
+	}
+}
+
+// A message can say again what it said before, and then its content has the same version as before.
+func TestAMessageThatIsChangedBackWhileItIsIndexed(t *testing.T) {
+	w := newWorld(t)
+	note := w.writes("", "one", nil)
+	first := note.Version
+	event := fmt.Sprintf(changed, note.MessageID)
+	w.vectors.Before = func(r vectortest.Request) {
+		if r.Operation != "PutVectors" {
+			return
+		}
+		w.vectors.Before = nil
+		note = w.writes("A subject", strings.Repeat(strings.Repeat("Made up ", 400)+"\n\n", 3), &note)
+		if _, err := index(t, w, event); err != nil {
+			t.Error(err)
+		}
+		if _, keys := w.has(note.MessageID); len(keys) < 3 {
+			t.Errorf("the index has only %q, so this tests nothing", keys)
+		}
+		note = w.writes("", "one", &note)
+	}
+	for range 2 { // the event of the saving, and that of the last change
+		if _, err := index(t, w, event); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if body, keys := w.has(note.MessageID); note.Version != first || body != "one" || !slices.Equal(keys, []string{"0"}) {
+		t.Errorf("the index has %q in %q", body, keys)
 	}
 }
 

@@ -85,9 +85,10 @@ Built 2027-01-01, step 6.4 of the plan. For each message that is stored, or [cha
 
 1. **Looks whether the message is marked as indexed,** in its [`INDEX` row](architecture/DATA-MODEL.md#account-rows-threads-and-messages).
    The mark says which index it is for, and when that index was made, as one that was deleted and made again is empty. So an
-   event that comes twice costs nothing the second time, and a mark from an older index counts for nothing. It also says which
-   version of the content it is for, so a changed message is indexed again. One from before 11.2 names none, and counts for a
-   message that was never changed.
+   event that comes twice costs nothing the second time, and a mark from an older index counts for nothing. It also names
+   the file with the message's envelope, which every change gives a new one, so a changed message is indexed again. The version of
+   its content wouldn't do, as a message that is changed back has the same one as before. A mark from before 11.2 names none, and
+   counts for a message that was never changed.
 2. **Reads the message's stored envelope and `content.json`.** The envelope has every recipient, and the row only the first.
    If the message is gone, as after a reset, there is nothing to do.
 3. **Gets a vector for each chunk from Titan,** 4 at a time. If Titan refuses a text for its tokens, the text is halved and
