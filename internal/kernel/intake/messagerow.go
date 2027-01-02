@@ -12,7 +12,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 	"github.com/jarrod-lowe/jmail-core/contract"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/lists"
-	"github.com/jarrod-lowe/jmail-core/internal/kernel/unread"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/unseen"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
 )
 
@@ -190,9 +190,9 @@ func addressOf(value types.AttributeValue) contract.Address {
 // addTo changes a thread's row to have this message too. The row comes out the same whichever message came first. It
 // mustn't change what is inside a value, as the row from before has that too.
 //
-// Only the numbers, those of the unread messages among them, go by which message came first. A message that comes in is unread
-// whatever its time, unless a rule marked it read, and the others stay as they are.
-func (d *delivery) addTo(thread rows.Item, contentRev string, number int64, read bool) {
+// Only the numbers, those of the unseen messages among them, go by which message came first. A message that comes in is unseen
+// whatever its time, unless a rule marked it seen, and the others stay as they are.
+func (d *delivery) addTo(thread rows.Item, contentRev string, number int64, seen bool) {
 	e := d.envelope
 	in := e.Direction == contract.DirectionIn
 	at := rows.Position(e.SortAt, d.message)
@@ -228,8 +228,8 @@ func (d *delivery) addTo(thread rows.Item, contentRev string, number int64, read
 	}
 	if in {
 		thread[lastIn] = rows.Text(at)
-		numbers := unread.Of(thread) // before the thread has the number of this one
-		if !read {
+		numbers := unseen.Of(thread) // before the thread has the number of this one
+		if !seen {
 			numbers = numbers.With(number)
 		}
 		numbers.Save(thread)

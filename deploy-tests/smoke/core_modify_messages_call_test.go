@@ -18,9 +18,9 @@ import (
 	"github.com/jarrod-lowe/jmail-core/rdk-managed/deploytest"
 )
 
-func markingMessages(account, key, thread string, read bool, messages ...string) smoke.CoreModifyMessagesRequest {
+func markingMessages(account, key, thread string, seen bool, messages ...string) smoke.CoreModifyMessagesRequest {
 	request := smoke.CoreModifyMessagesRequest{
-		Acct: account, Header: http.Header{}, Body: map[string]any{"thread": thread, "messages": messages, "read": read},
+		Acct: account, Header: http.Header{}, Body: map[string]any{"thread": thread, "messages": messages, "seen": seen},
 	}
 	if key != "" {
 		request.Header.Set("Idempotency-Key", key)
@@ -36,7 +36,7 @@ func modifyMessages(t *testing.T, request smoke.CoreModifyMessagesRequest) *depl
 	return reply
 }
 
-// The done-when of step 5.6: marking one message leaves the others alone, and the thread is unread while any message is.
+// The done-when of step 5.6: marking one message leaves the others alone, and the thread is unseen while any message is.
 func TestCoreModifyMessagesMarksOne(t *testing.T) {
 	beMember(t)
 	beType(t)
@@ -47,61 +47,61 @@ func TestCoreModifyMessagesMarksOne(t *testing.T) {
 	if newer.ThreadID != thread {
 		t.Fatal("the answer is in another thread")
 	}
-	unreadAre := func(when string, want ...string) {
+	unseenAre := func(when string, want ...string) {
 		t.Helper()
 		var got struct {
 			Thread struct {
-				Unread bool `json:"unread"`
+				Seen bool `json:"seen"`
 			} `json:"thread"`
 			Messages []struct {
 				ID   string `json:"id"`
-				Read bool   `json:"read"`
+				Seen bool   `json:"seen"`
 			} `json:"messages"`
 		}
 		getThread(t, madeup.Account, thread).JSON(&got)
-		var unread []string
+		var unseen []string
 		for _, m := range got.Messages {
-			if !m.Read {
-				unread = append(unread, m.ID)
+			if !m.Seen {
+				unseen = append(unseen, m.ID)
 			}
 		}
-		if len(got.Messages) != 2 || !slices.Equal(unread, want) || got.Thread.Unread != (len(want) > 0) {
-			t.Errorf("%s: %d of %d messages are unread, or others than should be, and whether the thread is, is %t",
-				when, len(unread), len(got.Messages), got.Thread.Unread)
+		if len(got.Messages) != 2 || !slices.Equal(unseen, want) || got.Thread.Seen == (len(want) > 0) {
+			t.Errorf("%s: %d of %d messages are unseen, or others than should be, and whether the thread is seen is %t",
+				when, len(unseen), len(got.Messages), got.Thread.Seen)
 		}
 	}
-	mark := func(key string, read, unread bool) (rev string) {
+	mark := func(key string, seen, threadSeen bool) (rev string) {
 		t.Helper()
-		reply := modifyMessages(t, markingMessages(madeup.Account, key, thread, read, older.MessageID))
+		reply := modifyMessages(t, markingMessages(madeup.Account, key, thread, seen, older.MessageID))
 		if reply.Status != http.StatusOK {
 			t.Fatalf("the status is %d, not 200", reply.Status)
 		}
 		var got struct {
 			Thread struct {
-				ID     string `json:"id"`
-				Rev    string `json:"rev"`
-				Unread bool   `json:"unread"`
+				ID   string `json:"id"`
+				Rev  string `json:"rev"`
+				Seen bool   `json:"seen"`
 			} `json:"thread"`
 		}
 		reply.JSON(&got)
-		if got.Thread.ID != thread || got.Thread.Unread != unread {
-			t.Errorf("the reply is of another thread, or whether it is unread is %t", got.Thread.Unread)
+		if got.Thread.ID != thread || got.Thread.Seen != threadSeen {
+			t.Errorf("the reply is of another thread, or whether it is seen is %t", got.Thread.Seen)
 		}
 		return got.Thread.Rev
 	}
-	unreadAre("at first", newer.MessageID, older.MessageID)
-	isNow(t, modifyThreads(t, madeup.Account, rand.Text(), map[string]any{"id": thread, "read": true, "arrived": 2}), false)
-	unreadAre("the thread read")
+	unseenAre("at first", newer.MessageID, older.MessageID)
+	isNow(t, modifyThreads(t, madeup.Account, rand.Text(), map[string]any{"id": thread, "seen": true, "arrived": 2}), false)
+	unseenAre("the thread seen")
 
 	key := rand.Text()
-	mark(key, false, true)
-	unreadAre("the older one unread", older.MessageID)
-	rev := mark(rand.Text(), true, false)
-	unreadAre("the older one read")
-	if again := mark(key, false, false); again != rev {
+	mark(key, false, false)
+	unseenAre("the older one unseen", older.MessageID)
+	rev := mark(rand.Text(), true, true)
+	unseenAre("the older one seen")
+	if again := mark(key, false, true); again != rev {
 		t.Error("a repeat changed the thread")
 	}
-	unreadAre("after a repeat")
+	unseenAre("after a repeat")
 	if reply := modifyMessages(t, markingMessages(madeup.Account, key, thread, true, older.MessageID)); reply.Status != http.StatusConflict {
 		t.Errorf("the key with another request: the status is %d, not 409", reply.Status)
 	}

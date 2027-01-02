@@ -21,7 +21,7 @@ import (
 	"github.com/jarrod-lowe/jmail-core/contract"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/files"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/lists"
-	"github.com/jarrod-lowe/jmail-core/internal/kernel/unread"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/unseen"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
 )
 
@@ -50,7 +50,7 @@ type Message struct {
 	Participants              []contract.Participant // the first of them, without their domains
 	ParticipantCount          int64
 	DeliveredTo               []string // the first of them
-	Read                      bool     // only Read gives it, as the thread's row says it
+	Seen                      bool     // only Read gives it, as the thread's row says it
 	SenderVerified            contract.Verified
 	SenderKind                contract.SenderKind
 	About                     *contract.About
@@ -83,7 +83,7 @@ var shown = []string{
 }
 
 // ownParts are the parts of a thread's row that Read needs, each once, as DynamoDB takes no name twice.
-var ownParts = slices.Compact(slices.Sorted(slices.Values(slices.Concat(lists.Shown, unread.Needs))))
+var ownParts = slices.Compact(slices.Sorted(slices.Values(slices.Concat(lists.Shown, unseen.Needs))))
 
 // Read reads a thread and a page of its messages: the newest, or with a cursor those that it is for. It fails with
 // ErrNotFound if there is no such thread.
@@ -100,10 +100,10 @@ func Read(ctx context.Context, client *dynamodb.Client, table, account, thread, 
 	members = members[:min(len(members), pageSize)]
 
 	positions, ids, keys := make([]string, len(members)), make([]string, len(members)), make([]rows.Item, len(members))
-	isUnread := make([]bool, len(members))
+	isUnseen := make([]bool, len(members))
 	for i, member := range members {
 		positions[i] = strings.TrimPrefix(text(member[rows.SK]), rows.InThread) // <time>#<message>
-		isUnread[i] = unread.Is(own, positions[i], number(member["arrived"]))
+		isUnseen[i] = unseen.Is(own, positions[i], number(member["arrived"]))
 		_, ids[i], _ = strings.Cut(positions[i], "#")
 		keys[i] = rows.MessageKey(account, ids[i])
 	}
@@ -127,7 +127,7 @@ func Read(ctx context.Context, client *dynamodb.Client, table, account, thread, 
 		if err != nil {
 			return Thread{}, err
 		}
-		message.position, message.Read = positions[i], !isUnread[i]
+		message.position, message.Seen = positions[i], !isUnseen[i]
 		read.Messages = append(read.Messages, message)
 	}
 	return read, nil
@@ -206,11 +206,11 @@ func MessageIDs(
 }
 
 // Opened is which messages of a page a client needs the bodies of when somebody opens it: the thread's latest, if the page
-// starts with that, and then the newest that are unread. It gives their places in the list, in that order.
+// starts with that, and then the newest that are unseen. It gives their places in the list, in that order.
 func Opened(messages []Message, withLatest bool) []int {
 	var opened []int
 	for i, m := range messages {
-		if (withLatest && i == 0 || !m.Read) && len(opened) < maxBodies {
+		if (withLatest && i == 0 || !m.Seen) && len(opened) < maxBodies {
 			opened = append(opened, i)
 		}
 	}

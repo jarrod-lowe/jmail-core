@@ -1,4 +1,4 @@
-// Package modify makes the changes to threads that a person asks for: it moves them, marks them read or unread, puts
+// Package modify makes the changes to threads that a person asks for: it moves them, marks them seen or unseen, puts
 // labels on them and takes them off, and sets and clears their timers.
 // "Places" in ORGANISING.md says what a move is. "Read state" in DATA-MODEL.md says which messages a mark is on, and
 // "Commits" there how a repeated request is known.
@@ -30,7 +30,7 @@ import (
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/repeats"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/rules"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/threading"
-	"github.com/jarrod-lowe/jmail-core/internal/kernel/unread"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/unseen"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
 	"golang.org/x/sync/errgroup"
 )
@@ -67,9 +67,9 @@ type LabelAt struct {
 type Change struct {
 	Thread string
 	Place  string // empty if it isn't to move
-	Read   *bool  // nil if it isn't to be marked
+	Seen   *bool  // nil if it isn't to be marked
 	// Arrived is the thread's lists.Arrived, as far as the person knew. So they missed what has a higher number. Only
-	// a move and marking read use it.
+	// a move and marking seen use it.
 	Arrived int64
 	// The IDs of labels, each once: the account's own, or those that labels.IsByHand says.
 	PutOn, TakeOff []string
@@ -280,9 +280,9 @@ func hashOf(changes []Change) ([]byte, error) {
 	type change struct {
 		Thread  string
 		Place   string `json:",omitzero"`
-		Read    bool
+		Seen    bool
 		Arrived int64
-		Unread  bool     `json:",omitzero"` // to mark unread, with something else. A move alone has no Read either
+		Unseen  bool     `json:",omitzero"` // to mark unseen, with something else. A move alone has no Seen either
 		PutOn   []string `json:",omitzero"`
 		TakeOff []string `json:",omitzero"`
 		Timer   []any    `json:",omitzero"` // its time and its values
@@ -293,9 +293,9 @@ func hashOf(changes []Change) ([]byte, error) {
 		Threads []change
 	}{Call: "threads:modify"}
 	for _, c := range changes {
-		one := change{Thread: c.Thread, Place: c.Place, Read: c.Read != nil && *c.Read, PutOn: c.PutOn, TakeOff: c.TakeOff, Timer: timerAsked(c.Timer), Clear: c.ClearTimer}
-		one.Unread = c.Read != nil && !*c.Read && (c.Place != "" || len(c.PutOn)+len(c.TakeOff) > 0 || c.Timer != nil || c.ClearTimer)
-		if one.Read || c.Place != "" {
+		one := change{Thread: c.Thread, Place: c.Place, Seen: c.Seen != nil && *c.Seen, PutOn: c.PutOn, TakeOff: c.TakeOff, Timer: timerAsked(c.Timer), Clear: c.ClearTimer}
+		one.Unseen = c.Seen != nil && !*c.Seen && (c.Place != "" || len(c.PutOn)+len(c.TakeOff) > 0 || c.Timer != nil || c.ClearTimer)
+		if one.Seen || c.Place != "" {
 			one.Arrived = c.Arrived
 		}
 		asked.Threads = append(asked.Threads, one)
@@ -423,7 +423,7 @@ func (a *attempt) piece(ctx context.Context, key string, request []byte, changes
 }
 
 // fetch reads what the changes are most likely to need: the threads, the labels to put on, and the place in its thread of
-// the last message of each that is to be marked unread.
+// the last message of each that is to be marked unseen.
 func (a *attempt) fetch(ctx context.Context, changes []Change) error {
 	var keys []rows.Item
 	for _, c := range changes {
@@ -439,10 +439,10 @@ func (a *attempt) fetch(ctx context.Context, changes []Change) error {
 	}
 	keys = nil
 	for _, c := range changes {
-		if c.Read == nil || *c.Read {
+		if c.Seen == nil || *c.Seen {
 			continue
 		}
-		if last := unread.LastIn(a.tx.Fetched(rows.ThreadKey(a.account, c.Thread))); last != nil {
+		if last := unseen.LastIn(a.tx.Fetched(rows.ThreadKey(a.account, c.Thread))); last != nil {
 			keys = append(keys, last)
 		}
 	}
@@ -482,14 +482,14 @@ func (a *attempt) one(ctx context.Context, n int, c Change) (Result, error) {
 	if tooMany {
 		return refuse(Result{TooManyLabels: true})
 	}
-	if c.Read != nil {
+	if c.Seen != nil {
 		if after, marked, err = a.mark(ctx, c, after); err != nil {
 			return Result{}, err
 		}
 	}
 	if moved {
 		after, err = intake.Moved{
-			Account: a.account, Thread: c.Thread, Before: thread, After: after, Looked: looked, Marked: c.Read != nil,
+			Account: a.account, Thread: c.Thread, Before: thread, After: after, Looked: looked, Marked: c.Seen != nil,
 			Timed: c.Timer.Is(lists.TimerOf(after)) && c.Timer != nil, At: a.now(), // those for messages that came may have set another
 		}.Run(ctx, a.tx, a.rules)
 		if err != nil {
@@ -662,14 +662,14 @@ func (a *attempt) save(id string, before, after rows.Item) error {
 	return lists.Update(a.tx, a.account, id, before, after)
 }
 
-// mark marks the thread read, up to the last message that the person knew of, or marks the last one that came in unread. It
+// mark marks the thread seen, up to the last message that the person knew of, or marks the last one that came in unseen. It
 // gives the thread's row as it then is, and says whether anything changes. That can be with no change to whether the thread
-// is unread.
+// is unseen.
 func (a *attempt) mark(ctx context.Context, c Change, thread rows.Item) (after rows.Item, changes bool, err error) {
-	if !*c.Read {
-		return unread.MarkLast(ctx, a.tx, a.account, thread)
+	if !*c.Seen {
+		return unseen.MarkLast(ctx, a.tx, a.account, thread)
 	}
-	was := unread.Of(thread)
+	was := unseen.Of(thread)
 	now := was.Without(1, c.Arrived)
 	if slices.Equal(now, was) {
 		return thread, false, nil

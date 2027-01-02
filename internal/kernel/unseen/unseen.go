@@ -1,6 +1,6 @@
-// Package unread says which messages of a thread are unread. The thread's row has their numbers, so marking a thread read is
+// Package unseen says which messages of a thread are unseen. The thread's row has their numbers, so marking a thread seen is
 // one row, however many messages it has. "Read state" in DATA-MODEL.md describes it.
-package unread
+package unseen
 
 import (
 	"context"
@@ -15,11 +15,12 @@ import (
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
 )
 
-// The names in a thread's row. The first says whether it has any unread messages, and the second which: a list with the first
-// and the last number of each range, one after the other. A thread that is read has no second.
+// The names in a thread's row. The first says whether all its messages are seen, and a row without it counts as one that is.
+// The second says which are unseen: a list with the first and the last number of each range, one after the other. A thread
+// that is seen has no second.
 const (
-	unread  = "unread"
-	numbers = "unreadNumbers"
+	seen    = "seen"
+	numbers = "unseenNumbers"
 )
 
 const (
@@ -28,18 +29,18 @@ const (
 )
 
 // Needs are the parts of a thread's row that Is needs.
-var Needs = []string{unread, numbers, lastIn, arrived, "count"}
+var Needs = []string{seen, numbers, lastIn, arrived, "count"}
 
-// Numbers are those of the unread messages of a thread, as ranges in order, with a gap between each two.
+// Numbers are those of the unseen messages of a thread, as ranges in order, with a gap between each two.
 type Numbers []Range
 
 // Range is the numbers from one to another, both of them included.
 type Range struct{ From, To int64 }
 
-// Of reads them from a thread's row. An unread thread from before step 5.6 doesn't say which, so it is the last message that
+// Of reads them from a thread's row. An unseen thread from before step 5.6 doesn't say which, so it is the last message that
 // came in.
 func Of(thread rows.Item) Numbers {
-	if !isUnread(thread) {
+	if !isUnseen(thread) {
 		return nil // whatever an older version of core left there
 	}
 	if n := stored(thread); n != nil {
@@ -49,12 +50,12 @@ func Of(thread rows.Item) Numbers {
 	return Numbers{{last, last}}
 }
 
-// IsOld says whether a thread is unread and its row doesn't say which messages are.
-func IsOld(thread rows.Item) bool { return isUnread(thread) && stored(thread) == nil }
+// IsOld says whether a thread is unseen and its row doesn't say which messages are.
+func IsOld(thread rows.Item) bool { return isUnseen(thread) && stored(thread) == nil }
 
-func isUnread(thread rows.Item) bool {
-	v, ok := thread[unread].(*types.AttributeValueMemberBOOL)
-	return ok && v.Value
+func isUnseen(thread rows.Item) bool {
+	v, ok := thread[seen].(*types.AttributeValueMemberBOOL)
+	return ok && !v.Value
 }
 
 func stored(thread rows.Item) (n Numbers) {
@@ -70,9 +71,9 @@ func stored(thread rows.Item) (n Numbers) {
 	return n
 }
 
-// Save puts them in a thread's row, and whether the thread is unread.
+// Save puts them in a thread's row, and whether the thread is seen.
 func (n Numbers) Save(thread rows.Item) {
-	thread[unread] = &types.AttributeValueMemberBOOL{Value: len(n) > 0}
+	thread[seen] = &types.AttributeValueMemberBOOL{Value: len(n) == 0}
 	delete(thread, numbers)
 	if len(n) == 0 {
 		return
@@ -123,11 +124,11 @@ func (n Numbers) Without(from, to int64) (fewer Numbers) {
 	return fewer
 }
 
-// MarkLast marks the last message that came in to a thread unread. It gives the thread's row as it then is, and says whether
+// MarkLast marks the last message that came in to a thread unseen. It gives the thread's row as it then is, and says whether
 // that is a change. The change must have read the row, and must write it.
 func MarkLast(ctx context.Context, tx *commit.Tx, account string, thread rows.Item) (after rows.Item, changes bool, err error) {
 	was, last := Of(thread), lists.Arrived(thread)
-	if LastIn(thread) == nil || was.Has(last) { // with nothing that came in, the thread can't be unread
+	if LastIn(thread) == nil || was.Has(last) { // with nothing that came in, the thread can't be unseen
 		return thread, false, nil
 	}
 	if err := Settle(ctx, tx, account, thread); err != nil {
@@ -148,7 +149,7 @@ func Number(thread rows.Item, position string, own int64) int64 {
 	return own
 }
 
-// Is says whether the message is unread, as Number takes it. One that came since the thread's row was read counts as unread.
+// Is says whether the message is unseen, as Number takes it. One that came since the thread's row was read counts as unseen.
 func Is(thread rows.Item, position string, own int64) bool {
 	n := Number(thread, position, own)
 	return n > lists.Arrived(thread) || n > 0 && Of(thread).Has(n)

@@ -71,7 +71,7 @@ func TestTheRuleGitHub(t *testing.T) {
 	row, first := w.stores(aBuild(t, 0))
 	w.isAbout("a build", row, first, contract.SenderNotification, theBuild)
 	decided(t, row, "join", "core") // it only marks, and the rules below still run
-	w.isRead(first, false, false)
+	w.isSeen(first, false, false)
 	w.hasLabels(first.ThreadID, map[string]string{})
 	same(t, "what is kept", rows.Item{"modules": row["modules"]}, rows.Item{"modules": listOf([]types.AttributeValue{mapValue(rows.Item{
 		"module": rows.Text("github"), "version": rows.Number(1), "values": mapValue(rows.Item{

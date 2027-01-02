@@ -29,7 +29,7 @@ func TestEveryCallsReply(t *testing.T) {
 			map[string]string{"acct": "a1", "message": stored.MessageID, "version": version}, "", claims()),
 		"linkFiles": link(t, newReader(t, w), "a1", [2]string{stored.MessageID, "raw"}, [2]string{stored.MessageID, "p1"}),
 		"modifyThreads": change(t, newReader(t, w), "a1", "k1",
-			fmt.Sprintf(`{"threads":[{"id":%q,"place":"day","arrived":1,"timer":{"at":"2027-01-08T18:00:00Z","values":{"next":{"id":"now"},"what":"a"}}},{"id":%q,"read":false}]}`, stored.ThreadID, madeUpThread)),
+			fmt.Sprintf(`{"threads":[{"id":%q,"place":"day","arrived":1,"timer":{"at":"2027-01-08T18:00:00Z","values":{"next":{"id":"now"},"what":"a"}}},{"id":%q,"seen":false}]}`, stored.ThreadID, madeUpThread)),
 		"modifyMessages":   markMessages(t, newReader(t, w), "a1", "k2", marksOf(stored.ThreadID, true, stored.MessageID)),
 		"createMessage":    writes(t, newWriter(t, threadstest.New(t, "a1")), "a1", "k1", aNote("Made up", "")),
 		"search":           found,

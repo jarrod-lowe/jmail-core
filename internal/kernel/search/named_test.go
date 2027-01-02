@@ -52,10 +52,10 @@ func (w *world) be(thread, place string, on ...string) {
 	})
 }
 
-func (w *world) read(thread string) {
+func (w *world) see(thread string) {
 	w.t.Helper()
 	w.change(thread, func(row rows.Item) rows.Item {
-		row["unread"] = &types.AttributeValueMemberBOOL{}
+		row["seen"] = &types.AttributeValueMemberBOOL{Value: true}
 		return row
 	})
 }
@@ -84,7 +84,7 @@ func TestWanted(t *testing.T) {
 	w.be(store("archive", 3), "archive", "lb_1", "lb_2", labels.Flagged)
 	done := store("done", 4)
 	w.be(done, "archive", "lb_2")
-	w.read(done)
+	w.see(done)
 	w.be(store("trash", 5), labels.Trash, "lb_1")
 	w.be(store("spam", 6), labels.Spam, labels.Flagged)
 	minute := func(n int) time.Time { return late.Add(time.Duration(n) * time.Minute) }
@@ -102,13 +102,13 @@ func TestWanted(t *testing.T) {
 		"flagged spam":         {wanted: Wanted{Places: []string{"spam"}, Labels: []string{"flagged"}}, want: "spam"},
 		"a label":              {wanted: Wanted{Labels: []string{"lb_1"}}, want: "archive desk"},
 		"two labels":           {wanted: Wanted{Labels: []string{"lb_1", "lb_2"}}, want: "archive"},
-		"unread":               {wanted: Wanted{Unread: true}, want: "archive desk inbox"},
-		"all kinds":            {wanted: Wanted{Places: []string{"archive"}, Labels: []string{"lb_2", "flagged"}, Unread: true}, want: "archive"},
+		"unseen":               {wanted: Wanted{Unseen: true}, want: "archive desk inbox"},
+		"all kinds":            {wanted: Wanted{Places: []string{"archive"}, Labels: []string{"lb_2", "flagged"}, Unseen: true}, want: "archive"},
 		"nothing":              {wanted: Wanted{Places: []string{"think"}}},
 		"a label in no thread": {wanted: Wanted{Places: []string{"desk"}, Labels: []string{"lb_2"}}},
-		"since":                {wanted: Wanted{Unread: true}, since: minute(2), want: "archive desk"},
-		"before":               {wanted: Wanted{Unread: true}, before: minute(2), want: "inbox"},
-		"a time":               {wanted: Wanted{Unread: true}, since: minute(2), before: minute(3), want: "desk"},
+		"since":                {wanted: Wanted{Unseen: true}, since: minute(2), want: "archive desk"},
+		"before":               {wanted: Wanted{Unseen: true}, before: minute(2), want: "inbox"},
+		"a time":               {wanted: Wanted{Unseen: true}, since: minute(2), before: minute(3), want: "desk"},
 	} {
 		all := func(found Found) string {
 			var got []string

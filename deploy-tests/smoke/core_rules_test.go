@@ -42,10 +42,10 @@ func arrivesFrom(t *testing.T, from, verified, own, answers string, at time.Time
 	return storedAt(t, smoke.Core(t).CommitMessage(request))
 }
 
-// isPlaced checks where a thread is, who put it there, and from where. Marking it unread changes nothing, and gives that.
+// isPlaced checks where a thread is, who put it there, and from where. Marking it unseen changes nothing, and gives that.
 func isPlaced(t *testing.T, thread, place, by, from string) {
 	t.Helper()
-	reply := modifyThreads(t, madeup.Account, rand.Text(), map[string]any{"id": thread, "read": false})
+	reply := modifyThreads(t, madeup.Account, rand.Text(), map[string]any{"id": thread, "seen": false})
 	var got modifiedThreads
 	reply.JSON(&got)
 	if reply.Status != http.StatusOK || len(got.Threads) != 1 || got.Threads[0].Thread == nil {
@@ -141,15 +141,15 @@ func TestCoreRulesRunForWhatAMoveCrosses(t *testing.T) {
 		if known != 1 {
 			t.Errorf("the thread's number is %d, not 1", known)
 		}
-		read := map[string]any{"id": first.ThreadID, "read": true, "arrived": known}
-		isNow(t, modifyThreads(t, madeup.Account, rand.Text(), read), false)
+		seen := map[string]any{"id": first.ThreadID, "seen": true, "arrived": known}
+		isNow(t, modifyThreads(t, madeup.Account, rand.Text(), seen), false)
 
 		next := arrives(t, prefix+"-2", prefix+"-1", sent.Add(c.late), map[string]any{"suspect": false, "automatic": c.automatic})
 		if next.ThreadID != first.ThreadID {
 			t.Fatal("the answer is in another thread")
 		}
-		// The new mail makes the thread unread, whatever its time. Reading again what they knew of doesn't change that.
-		isNow(t, modifyThreads(t, madeup.Account, rand.Text(), read), true)
+		// The new mail makes the thread unseen, whatever its time. Marking what they knew of as seen again doesn't change that.
+		isNow(t, modifyThreads(t, madeup.Account, rand.Text(), seen), true)
 
 		trash := modifyThreads(t, madeup.Account, rand.Text(), map[string]any{"id": first.ThreadID, "place": "trash", "arrived": known})
 		var got modifiedThreads

@@ -295,8 +295,8 @@ func TestAThreadComesBackOnItsDay(t *testing.T) {
 		after.Labels[i].By != "its-time" || after.Labels[i].From != "day" || !after.Labels[i].At.Equal(seven(t, friday)) {
 		t.Errorf("its labels are %+v", after.Labels)
 	}
-	if after.Unread != before.Unread || !after.LastAt.Equal(before.LastAt) || !slices.Equal(w.keys("L#all"), position) {
-		t.Error("it isn't where it was in the list, or as unread as it was")
+	if after.Seen != before.Seen || !after.LastAt.Equal(before.LastAt) || !slices.Equal(w.keys("L#all"), position) {
+		t.Error("it isn't where it was in the list, or as unseen as it was")
 	}
 	log := w.partition("LOG")
 	said := log[len(log)-1]
@@ -422,32 +422,32 @@ func TestRulesOfTheAccountsOwn(t *testing.T) {
 
 // What brings a thread back can mark it, and then the rules for a thread that moved run, in the same change.
 func TestTheRulesForAMoveRunWhenTimeComes(t *testing.T) {
-	marks := func(read bool) ownrules.Step {
-		return ownrules.Step{Do: "setThread", Args: map[string]any{"thread": ref("trigger.thread"), "read": read}}
+	marks := func(seen bool) ownrules.Step {
+		return ownrules.Step{Do: "setThread", Args: map[string]any{"thread": ref("trigger.thread"), "seen": seen}}
 	}
 	for name, c := range map[string]struct {
-		moves  bool // whether a rule moves the thread
-		unread bool // whether a rule for when time comes marks it so, or read
-	}{"moved": {true, true}, "moved, and read": {true, false}, "not moved": {false, true}} {
+		moves bool // whether a rule moves the thread
+		seen  bool // whether a rule for when time comes marks it so, or unseen
+	}{"moved": {true, false}, "moved, and seen": {true, true}, "not moved": {false, false}} {
 		w := newWorld(t, dynamotest.Faults{})
 		label := w.makes(1)[0]
 		thread := w.putOff(friday)
-		w.change(modify.Change{Thread: thread, Read: new(c.unread), Arrived: 1}) // the other way round
-		w.has("marks", marks(!c.unread))
+		w.change(modify.Change{Thread: thread, Seen: new(!c.seen), Arrived: 1}) // the other way round
+		w.has("marks", marks(c.seen))
 		if !c.moves {
 			if _, err := w.changer().Delete(t.Context(), "its-time"); err != nil {
 				t.Fatal(err)
 			}
 		}
 		if _, err := w.changer().Create(t.Context(), "moved", ownrules.Rule{ID: "moved", When: ownrules.Moved, Name: "Moved", Steps: []ownrules.Step{
-			looks, {If: []any{"trigger.movedBy", "is", []any{"rule:its-time"}}}, {If: []any{"thread.hasUnread", "is", []any{c.unread}}}, putsOn(label),
+			looks, {If: []any{"trigger.movedBy", "is", []any{"rule:its-time"}}}, {If: []any{"thread.seen", "is", []any{c.seen}}}, putsOn(label),
 		}}, ownrules.Position{At: ownrules.First}); err != nil {
 			t.Fatal(err)
 		}
 		w.comes(friday, 1)
 		got := w.thread(thread)
-		if got.Unread != c.unread || slices.ContainsFunc(got.Labels, func(l lists.Label) bool { return l.ID == label }) != c.moves {
-			t.Errorf("%s: unread is %t, and its labels are %+v", name, got.Unread, got.Labels)
+		if got.Seen != c.seen || slices.ContainsFunc(got.Labels, func(l lists.Label) bool { return l.ID == label }) != c.moves {
+			t.Errorf("%s: seen is %t, and its labels are %+v", name, got.Seen, got.Labels)
 		}
 	}
 }
@@ -472,7 +472,7 @@ func TestRulesThatCanNotBeDone(t *testing.T) {
 	for n, step := range []ownrules.Step{
 		{Run: "message", Args: message}, {Run: "findThread", Args: message}, {Run: "github", Args: message}, {Run: "nothing"},
 		{Do: "joinThread", Args: map[string]any{"message": id("made-up"), "thread": id("new")}},
-		{Do: "setMessage", Args: map[string]any{"message": id("made-up"), "read": true}},
+		{Do: "setMessage", Args: map[string]any{"message": id("made-up"), "seen": true}},
 	} {
 		all = append(all, ownrules.Rule{ID: fmt.Sprint("r", n), When: ownrules.TimeComes, Name: "R", Steps: []ownrules.Step{step, moves("trash")}})
 	}
@@ -611,7 +611,7 @@ func TestTimersThatComeWhileMuchHappens(t *testing.T) {
 	}
 }
 
-// The most rows that one thread can change: it is unread, has all the labels that it can, and swaps them, and the account gets
+// The most rows that one thread can change: it is unseen, has all the labels that it can, and swaps them, and the account gets
 // its first copy of the rules with it. There are never as many as DynamoDB refuses.
 func TestTheMostRowsOfOne(t *testing.T) {
 	table, sizes := dynamotest.NewTable(t, dynamotest.Faults{}), []int(nil) // of the transactions

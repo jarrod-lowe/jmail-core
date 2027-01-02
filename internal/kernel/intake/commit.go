@@ -30,7 +30,7 @@ import (
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/lists"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/ownrules"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/threading"
-	"github.com/jarrod-lowe/jmail-core/internal/kernel/unread"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/unseen"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
 )
 
@@ -372,7 +372,7 @@ func (d *delivery) addMessage(ctx context.Context, tx *commit.Tx) (string, error
 	after := maps.Clone(before)
 	if isNew {
 		after = rows.ThreadKey(d.account, thread)
-		after["unread"] = &types.AttributeValueMemberBOOL{Value: false}
+		after["seen"] = &types.AttributeValueMemberBOOL{Value: true}
 	}
 	if p.place != lists.Place(before) {
 		message[placeBy] = rows.Text(p.placeBy)
@@ -384,8 +384,8 @@ func (d *delivery) addMessage(ctx context.Context, tx *commit.Tx) (string, error
 	number := lists.Arrived(before)
 	member := rows.MessageInThread(d.account, thread, d.message, d.envelope.SortAt)
 	if d.envelope.Direction == contract.DirectionIn {
-		if unread.IsOld(before) {
-			if err := unread.Settle(ctx, tx, d.account, before); err != nil {
+		if unseen.IsOld(before) {
+			if err := unseen.Settle(ctx, tx, d.account, before); err != nil {
 				return "", err
 			}
 		}
@@ -395,7 +395,7 @@ func (d *delivery) addMessage(ctx context.Context, tx *commit.Tx) (string, error
 	message[vectors] = rows.Number(d.vectors)
 	tx.Put(message)
 	d.sentBy(after, message)
-	d.addTo(after, tx.Rev(), number, p.read)
+	d.addTo(after, tx.Rev(), number, p.seen)
 	if after, err = p.afterMove(ctx, before, after); err != nil {
 		return "", err
 	}

@@ -33,7 +33,7 @@ type modifiedThreads struct {
 		ID     string `json:"id"`
 		Thread *struct {
 			Rev     string `json:"rev"`
-			Unread  bool   `json:"unread"`
+			Seen    bool   `json:"seen"`
 			Arrived int64  `json:"arrived"`
 			Place   string `json:"place"`
 			Timer   *timer `json:"timer"`
@@ -63,8 +63,8 @@ func modifyThreads(t *testing.T, account, key string, changes ...map[string]any)
 	return reply
 }
 
-// isNow gives the rev of the thread, which must be the only one in the reply, and read or unread as wanted.
-func isNow(t *testing.T, reply *deploytest.Reply, unread bool) string {
+// isNow gives the rev of the thread, which must be the only one in the reply, and seen or unseen as wanted.
+func isNow(t *testing.T, reply *deploytest.Reply, unseen bool) string {
 	t.Helper()
 	if reply.Status != http.StatusOK {
 		t.Fatalf("the status is %d, not 200", reply.Status)
@@ -74,32 +74,32 @@ func isNow(t *testing.T, reply *deploytest.Reply, unread bool) string {
 	if len(got.Threads) != 1 || got.Threads[0].Thread == nil {
 		t.Fatal("the thread isn't in the reply")
 	}
-	if got.Threads[0].Thread.Unread != unread {
-		t.Errorf("unread is %t", !unread)
+	if got.Threads[0].Thread.Seen == unseen {
+		t.Errorf("unseen is %t", !unseen)
 	}
 	return got.Threads[0].Thread.Rev
 }
 
 // The done-when of step 5.1: sent twice, at once and later, it changes things once, and the reply gives the new state.
-func TestCoreModifyThreadsMarksReadOnce(t *testing.T) {
+func TestCoreModifyThreadsMarksSeenOnce(t *testing.T) {
 	stored := storeMessage(t)
 	arrived := arrivedOf(t, stored.ThreadID)
 	before := startup(t).Accounts[0].Totals.Inbox
-	unreadIs := func(when string, want int) {
+	unseenIs := func(when string, want int) {
 		t.Helper()
-		if now := startup(t).Accounts[0].Totals.Inbox; now.Total != before.Total || now.Unread != want {
-			t.Errorf("%s: the total changed by %d, and the unread is off by %d", when, now.Total-before.Total, now.Unread-want)
+		if now := startup(t).Accounts[0].Totals.Inbox; now.Total != before.Total || now.Unseen != want {
+			t.Errorf("%s: the total changed by %d, and the unseen is off by %d", when, now.Total-before.Total, now.Unseen-want)
 		}
 	}
-	read := map[string]any{"id": stored.ThreadID, "read": true, "arrived": arrived}
-	unread := map[string]any{"id": stored.ThreadID, "read": false}
+	seen := map[string]any{"id": stored.ThreadID, "seen": true, "arrived": arrived}
+	unseen := map[string]any{"id": stored.ThreadID, "seen": false}
 
 	key := rand.Text()
 	replies := make([]*deploytest.Reply, 2)
 	client := loggedIn(t)
 	var group sync.WaitGroup
 	for i := range replies {
-		group.Go(func() { replies[i] = client.ModifyThreads(marking(madeup.Account, key, read)) })
+		group.Go(func() { replies[i] = client.ModifyThreads(marking(madeup.Account, key, seen)) })
 	}
 	group.Wait()
 	revs := make([]string, len(replies))
@@ -111,16 +111,16 @@ func TestCoreModifyThreadsMarksReadOnce(t *testing.T) {
 	if revs[0] != revs[1] {
 		t.Error("two repeats at once changed the thread twice")
 	}
-	unreadIs("read", before.Unread-1)
+	unseenIs("seen", before.Unseen-1)
 
-	rev := isNow(t, modifyThreads(t, madeup.Account, rand.Text(), unread), true)
-	unreadIs("unread", before.Unread)
-	if again := isNow(t, modifyThreads(t, madeup.Account, key, read), true); again != rev {
+	rev := isNow(t, modifyThreads(t, madeup.Account, rand.Text(), unseen), true)
+	unseenIs("unseen", before.Unseen)
+	if again := isNow(t, modifyThreads(t, madeup.Account, key, seen), true); again != rev {
 		t.Error("a late repeat changed the thread")
 	}
-	unreadIs("a late repeat", before.Unread)
+	unseenIs("a late repeat", before.Unseen)
 
-	reply := modifyThreads(t, madeup.Account, key, unread)
+	reply := modifyThreads(t, madeup.Account, key, unseen)
 	if reply.Status != http.StatusConflict {
 		t.Errorf("the key with another request: the status is %d, not 409", reply.Status)
 	}
@@ -142,15 +142,15 @@ func arrivedOf(t *testing.T, thread string) int64 {
 	return got.Thread.Arrived
 }
 
-// Each move can be reversed, with what the reply says. The inbox's totals go by where the thread is. It is marked unread each
-// time, as the account can have a rule that marks what is archived read.
+// Each move can be reversed, with what the reply says. The inbox's totals go by where the thread is. It is marked unseen each
+// time, as the account can have a rule that marks what is archived seen.
 func TestCoreModifyThreadsMovesAndPutsBack(t *testing.T) {
 	stored := storeMessage(t)
 	known := arrivedOf(t, stored.ThreadID)
 	before := startup(t).Accounts[0].Totals.Inbox
 	move := func(place string, known int64, problem, wantPlace, wantFrom string) {
 		t.Helper()
-		reply := modifyThreads(t, madeup.Account, rand.Text(), map[string]any{"id": stored.ThreadID, "place": place, "read": false, "arrived": known})
+		reply := modifyThreads(t, madeup.Account, rand.Text(), map[string]any{"id": stored.ThreadID, "place": place, "seen": false, "arrived": known})
 		var got modifiedThreads
 		reply.JSON(&got)
 		if reply.Status != http.StatusOK || len(got.Threads) != 1 || got.Threads[0].Thread == nil || got.Threads[0].Problem != problem {
@@ -163,16 +163,16 @@ func TestCoreModifyThreadsMovesAndPutsBack(t *testing.T) {
 		total := before
 		if wantPlace != "inbox" {
 			total.Total--
-			total.Unread--
+			total.Unseen--
 		}
 		if now := startup(t).Accounts[0].Totals.Inbox; now != total {
-			t.Errorf("to %s: the inbox's total is off by %d, and its unread by %d", place, now.Total-total.Total, now.Unread-total.Unread)
+			t.Errorf("to %s: the inbox's total is off by %d, and its unseen by %d", place, now.Total-total.Total, now.Unseen-total.Unseen)
 		}
 	}
 	for _, place := range []string{"archive", "trash", "spam"} {
 		move(place, known, "", place, "inbox")
 		// It is the newest thread, so it would be on the first page.
-		for list, want := range map[string]bool{place: true, "inbox": false, "all": place == "archive", "unread": place == "archive"} {
+		for list, want := range map[string]bool{place: true, "inbox": false, "all": place == "archive", "unseen": place == "archive"} {
 			if inList(t, list, stored.ThreadID) != want {
 				t.Errorf("in %s: whether the list %s has the thread isn't %t", place, list, want)
 			}
@@ -193,7 +193,7 @@ func TestCoreModifyThreadsTakesAHundred(t *testing.T) {
 	before := startup(t).Accounts[0].Totals.Inbox
 	changes := make([]map[string]any, 100)
 	for i := range changes {
-		changes[i] = map[string]any{"id": strings.ToLower(rand.Text()), "place": "archive", "read": true, "arrived": 1}
+		changes[i] = map[string]any{"id": strings.ToLower(rand.Text()), "place": "archive", "seen": true, "arrived": 1}
 	}
 	changes[0]["id"], changes[0]["arrived"] = first, arrivedOf(t, first)
 	changes[99]["id"], changes[99]["arrived"] = last, arrivedOf(t, last)
@@ -222,8 +222,8 @@ func TestCoreModifyThreadsTakesAHundred(t *testing.T) {
 				}
 				continue
 			}
-			if result.Problem != "" || result.Thread == nil || result.Thread.Place != "archive" || result.Thread.Unread {
-				t.Fatal("a thread isn't in the archive, and read")
+			if result.Problem != "" || result.Thread == nil || result.Thread.Place != "archive" || !result.Thread.Seen {
+				t.Fatal("a thread isn't in the archive, and seen")
 			}
 			revs[i][n/99] = result.Thread.Rev
 		}
@@ -231,8 +231,8 @@ func TestCoreModifyThreadsTakesAHundred(t *testing.T) {
 	if revs[0] != revs[1] || revs[0] != revs[2] {
 		t.Error("a thread changed twice")
 	}
-	if now := startup(t).Accounts[0].Totals.Inbox; now.Total != before.Total-2 || now.Unread != before.Unread-2 {
-		t.Errorf("the inbox lost %d threads, and %d unread ones, not 2", before.Total-now.Total, before.Unread-now.Unread)
+	if now := startup(t).Accounts[0].Totals.Inbox; now.Total != before.Total-2 || now.Unseen != before.Unseen-2 {
+		t.Errorf("the inbox lost %d threads, and %d unseen ones, not 2", before.Total-now.Total, before.Unseen-now.Unseen)
 	}
 }
 
@@ -249,9 +249,9 @@ func TestCoreModifyThreadsPutsLabelsOn(t *testing.T) {
 		if i < 0 {
 			t.Fatal("the label isn't listed")
 		}
-		return listed[i].Total, listed[i].Unread
+		return listed[i].Total, listed[i].Unseen
 	}
-	wasTotal, wasUnread := total()
+	wasTotal, wasUnseen := total()
 	change := func(what string, fields map[string]any, status, on, listed int) {
 		t.Helper()
 		fields["id"] = stored.ThreadID
@@ -272,8 +272,8 @@ func TestCoreModifyThreadsPutsLabelsOn(t *testing.T) {
 				t.Errorf("%s: whether the list of a label has the thread isn't %t", what, listed == 1)
 			}
 		}
-		if now, unread := total(); now != wasTotal+listed || unread != wasUnread+listed {
-			t.Errorf("%s: the label has %d more threads, and %d more unread, not %d", what, now-wasTotal, unread-wasUnread, listed)
+		if now, unseen := total(); now != wasTotal+listed || unseen != wasUnseen+listed {
+			t.Errorf("%s: the label has %d more threads, and %d more unseen, not %d", what, now-wasTotal, unseen-wasUnseen, listed)
 		}
 	}
 	both := []string{one.ID, "flagged"}
@@ -336,13 +336,13 @@ func TestCoreModifyThreadsPutsOneOff(t *testing.T) {
 	}()
 	change("put off", map[string]any{"place": "day", "timer": until(week)}, "day", week)
 	change("another day", map[string]any{"timer": until(later)}, "day", later)
-	change("moved", map[string]any{"place": "archive", "read": false}, "archive", none) // or a rule can mark it read
+	change("moved", map[string]any{"place": "archive", "seen": false}, "archive", none) // or a rule can mark it seen
 	change("undone", map[string]any{"place": "day", "timer": until(later)}, "day", later)
 	change("back", map[string]any{"place": "inbox"}, "inbox", none)
 	change("in the inbox", map[string]any{"timer": until(week)}, "inbox", week)
 	change("cleared", map[string]any{"clearTimer": true}, "inbox", none)
 	if now := startup(t).Accounts[0].Totals.Inbox; now != before {
-		t.Errorf("the inbox's total is off by %d, and its unread by %d", now.Total-before.Total, now.Unread-before.Unread)
+		t.Errorf("the inbox's total is off by %d, and its unseen by %d", now.Total-before.Total, now.Unseen-before.Unseen)
 	}
 	tooFar := map[string]any{"id": stored.ThreadID, "timer": until(in(500))}
 	if reply := modifyThreads(t, madeup.Account, rand.Text(), tooFar); reply.Status != http.StatusBadRequest {
@@ -352,7 +352,7 @@ func TestCoreModifyThreadsPutsOneOff(t *testing.T) {
 
 func TestCoreModifyThreadsToNoPlace(t *testing.T) {
 	beMember(t)
-	for _, place := range []string{"nowhere", "unread", "day"} { // the last needs a timer
+	for _, place := range []string{"nowhere", "unseen", "day"} { // the last needs a timer
 		change := map[string]any{"id": noThread, "place": place, "arrived": 0}
 		if reply := modifyThreads(t, madeup.Account, rand.Text(), change); reply.Status != http.StatusBadRequest {
 			t.Errorf("%s: the status is %d, not 400", place, reply.Status)
@@ -362,9 +362,9 @@ func TestCoreModifyThreadsToNoPlace(t *testing.T) {
 
 func TestCoreModifyThreadsThatAreNotTheCallers(t *testing.T) {
 	stored := storeMessage(t)
-	isNotFound(t, "another account", modifyThreads(t, madeup.OtherAccount, rand.Text(), map[string]any{"id": stored.ThreadID, "read": false}))
+	isNotFound(t, "another account", modifyThreads(t, madeup.OtherAccount, rand.Text(), map[string]any{"id": stored.ThreadID, "seen": false}))
 
-	reply := modifyThreads(t, madeup.Account, rand.Text(), map[string]any{"id": noThread, "read": false})
+	reply := modifyThreads(t, madeup.Account, rand.Text(), map[string]any{"id": noThread, "seen": false})
 	var got modifiedThreads
 	reply.JSON(&got)
 	if reply.Status != http.StatusOK || len(got.Threads) != 1 || got.Threads[0].Problem != "notFound" || got.Threads[0].Thread != nil {
@@ -374,13 +374,13 @@ func TestCoreModifyThreadsThatAreNotTheCallers(t *testing.T) {
 
 func TestCoreModifyThreadsNeedsAKey(t *testing.T) {
 	beMember(t)
-	if reply := modifyThreads(t, madeup.Account, "", map[string]any{"id": noThread, "read": false}); reply.Status != http.StatusBadRequest {
+	if reply := modifyThreads(t, madeup.Account, "", map[string]any{"id": noThread, "seen": false}); reply.Status != http.StatusBadRequest {
 		t.Errorf("the status is %d, not 400", reply.Status)
 	}
 }
 
 func TestCoreModifyThreadsNeedsOurLogin(t *testing.T) {
 	needsOurLogin(t, func(client smoke.CoreClient) *deploytest.Reply {
-		return client.ModifyThreads(marking(madeup.Account, rand.Text(), map[string]any{"id": noThread, "read": false}))
+		return client.ModifyThreads(marking(madeup.Account, rand.Text(), map[string]any{"id": noThread, "seen": false}))
 	})
 }

@@ -89,12 +89,12 @@
       {"if": ["timer.next", "exists"]},
       {"do": "moveThread", "args": {"thread": {"ref": "trigger.thread"}, "place": {"ref": "timer.next"}}}
     ]},
-  {"id": "archived-is-read", "rev": 1, "when": "thread.moved", "name": "Archived is read",
-    "description": "A thread that you archive yourself is marked read. One that a rule archives stays as it is, as you may not have seen it.",
+  {"id": "archived-is-seen", "rev": 1, "when": "thread.moved", "name": "Archived is seen",
+    "description": "A thread that you archive yourself is marked seen. One that a rule archives stays as it is, as you may not have looked at it.",
     "steps": [
       {"run": "thread", "args": {"thread": {"ref": "trigger.thread"}}},
       {"if": ["thread.place", "is", [{"id": "archive"}]]},
       {"if": ["trigger.movedBy", "is", ["you"]]},
-      {"do": "setThread", "args": {"thread": {"ref": "trigger.thread"}, "read": true}}
+      {"do": "setThread", "args": {"thread": {"ref": "trigger.thread"}, "seen": true}}
     ]}
 ]

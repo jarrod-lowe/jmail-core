@@ -229,8 +229,8 @@ func TestGetThreadGivesTheBodiesThatAreNeeded(t *testing.T) {
 		ids = append(ids, w.Store(saying(text, ""), nil).MessageID)
 	}
 	w.Join(first.ThreadID, ids...)
-	w.MarkRead(ids[3])
-	w.MarkRead(ids[1])
+	w.MarkSeen(ids[3])
+	w.MarkSeen(ids[1])
 	var with []string
 	for _, m := range threadOf(t, w, first.ThreadID, "content=auto").Messages {
 		if m.Content.Body != nil {
@@ -242,8 +242,8 @@ func TestGetThreadGivesTheBodiesThatAreNeeded(t *testing.T) {
 	}
 }
 
-// The latest message of the thread isn't on an older page, so a read one there has no body.
-func TestGetThreadGivesTheUnreadBodiesOfAnOlderPage(t *testing.T) {
+// The latest message of the thread isn't on an older page, so a seen one there has no body.
+func TestGetThreadGivesTheUnseenBodiesOfAnOlderPage(t *testing.T) {
 	w := threadstest.New(t, "a1")
 	first, second := w.Store(saying("0", ""), nil), w.Store(saying("1", ""), nil)
 	w.Join(first.ThreadID, first.MessageID, second.MessageID)
@@ -253,8 +253,8 @@ func TestGetThreadGivesTheUnreadBodiesOfAnOlderPage(t *testing.T) {
 		w.Copy(first.MessageID, id, first.ThreadID, threadstest.At.Add(time.Duration(n+2)*time.Minute))
 		ids = append(ids, id)
 	}
-	w.MarkRead(ids[2])
-	w.MarkRead(ids[0])
+	w.MarkSeen(ids[2])
+	w.MarkSeen(ids[0])
 	page := threadOf(t, w, first.ThreadID, "")
 	page = threadOf(t, w, first.ThreadID, "content=auto&before="+string(*page.Next))
 	if len(page.Messages) != 3 || page.More || page.Next != nil {

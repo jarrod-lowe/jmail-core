@@ -109,7 +109,7 @@ func TestAConversationIsOneThreadInAnyOrder(t *testing.T) {
 				rows.SK: rows.Text("META"), "subject": rows.Text("Title 0"), "preview": rows.Text("Preview 3"),
 				"first": at(0), "last": at(3), "arrived": rows.Number(4), "lastAt": rows.Number(said(t, 3, "").envelope.SortAt.UnixMilli()),
 				"people": listOf([]types.AttributeValue{who("carl", 3), who("ana", 2), who("ben", 1)}),
-				"unread": boolean(true), "unreadNumbers": listOf([]types.AttributeValue{rows.Number(1), rows.Number(4)}), "count": rows.Number(4), "types": mapValue(rows.Item{"madeup": rows.Number(4)}),
+				"seen":   boolean(false), "unseenNumbers": listOf([]types.AttributeValue{rows.Number(1), rows.Number(4)}), "count": rows.Number(4), "types": mapValue(rows.Item{"madeup": rows.Number(4)}),
 				"newestIn": mapValue(rows.Item{
 					"last": at(3), "senderKind": rows.Text("notification"), "about": mapValue(rows.Item{
 						"key": rows.Text("thing"), "name": rows.Text("A thing"), "state": rows.Text("bad"),
@@ -132,7 +132,7 @@ func TestAConversationIsOneThreadInAnyOrder(t *testing.T) {
 			if members := len(w.rows("T#")) - 1; members != 4 {
 				t.Errorf("the thread has %d messages", members)
 			}
-			w.checkLists(map[string]month{"inbox 2027-01": {1, 1}, "all 2027-01": {1, 1}, "unread 2027-01": {1, 1}})
+			w.checkLists(map[string]month{"inbox 2027-01": {1, 1}, "all 2027-01": {1, 1}, "unseen 2027-01": {1, 1}})
 			for _, item := range w.rows("M#") {
 				if text(item[threadID]) != got.ThreadID || item[alsoIn] != nil {
 					t.Error("a message's row says another thread")
@@ -191,8 +191,8 @@ func TestAMessageThatLinksTwoThreads(t *testing.T) {
 		}
 	}
 	w.checkLists(map[string]month{
-		"inbox 2026-12": {1, 1}, "all 2026-12": {1, 1}, "unread 2026-12": {1, 1},
-		"inbox 2027-01": {1, 1}, "all 2027-01": {1, 1}, "unread 2027-01": {1, 1},
+		"inbox 2026-12": {1, 1}, "all 2026-12": {1, 1}, "unseen 2026-12": {1, 1},
+		"inbox 2027-01": {1, 1}, "all 2027-01": {1, 1}, "unseen 2027-01": {1, 1},
 	})
 }
 
@@ -257,7 +257,7 @@ func TestAThreadSaysWhoItsNewestIsFrom(t *testing.T) {
 	}
 }
 
-// A thread that the account started has those it wrote to, until one of them answers. Only what comes in is unread.
+// A thread that the account started has those it wrote to, until one of them answers. Only what comes in is unseen.
 func TestAnAnswerToTheAccount(t *testing.T) {
 	w := newWorld(t)
 	asked := said(t, 0, "me")
@@ -284,7 +284,7 @@ func TestAnAnswerToTheAccount(t *testing.T) {
 	if got := people(); !slices.Equal(got, []string{"ben"}) {
 		t.Errorf("the people are %v", got)
 	}
-	w.checkLists(map[string]month{"inbox 2026-12": {1, 1}, "all 2026-12": {1, 1}, "unread 2026-12": {1, 1}})
+	w.checkLists(map[string]month{"inbox 2026-12": {1, 1}, "all 2026-12": {1, 1}, "unseen 2026-12": {1, 1}})
 }
 
 func TestAThreadHasItsLast5Writers(t *testing.T) {
@@ -395,7 +395,7 @@ func TestConversationsAllAtOnce(t *testing.T) {
 		}
 	}
 	w.checkLists(map[string]month{
-		"inbox 2027-01": {conversations, conversations}, "all 2027-01": {conversations, conversations}, "unread 2027-01": {conversations, conversations},
+		"inbox 2027-01": {conversations, conversations}, "all 2027-01": {conversations, conversations}, "unseen 2027-01": {conversations, conversations},
 	})
 }
 

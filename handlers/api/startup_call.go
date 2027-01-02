@@ -177,7 +177,7 @@ func (h *Handler) account(ctx context.Context, id string, caller limits.Limits) 
 	for i, list := range counted {
 		group.Go(func() error {
 			totals, err := lists.Sum(ctx, client, h.table, id, list)
-			counts[i] = api.ListCount{List: list, Total: totals.Total, Unread: totals.Unread}
+			counts[i] = api.ListCount{List: list, Total: totals.Total, Unseen: totals.Unseen}
 			return err
 		})
 	}
@@ -207,7 +207,7 @@ func (h *Handler) account(ctx context.Context, id string, caller limits.Limits) 
 func inboxTotals(counts []api.ListCount) api.PlaceTotals {
 	for _, c := range counts {
 		if c.List == labels.Inbox {
-			return api.PlaceTotals{Inbox: api.Totals{Total: c.Total, Unread: c.Unread}}
+			return api.PlaceTotals{Inbox: api.Totals{Total: c.Total, Unseen: c.Unseen}}
 		}
 	}
 	return api.PlaceTotals{}

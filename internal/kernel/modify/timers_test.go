@@ -69,13 +69,13 @@ func TestAMoveClearsTheTimer(t *testing.T) {
 			return got
 		}
 		change("put off", Change{Place: "day", Timer: until(friday)}, "day", friday)
-		gone := change("archived", Change{Place: "archive", Read: new(false)}, "archive", "")
+		gone := change("archived", Change{Place: "archive", Seen: new(false)}, "archive", "")
 		change("undone", Change{Place: gone.Labels[0].From, Timer: until(friday)}, "day", friday)
 		change("put off again", Change{Place: "day", Timer: until(saturday)}, "day", saturday)
 		change("the same place", Change{Place: "day"}, "day", saturday)
 		change("moved with one", Change{Place: "desk", Timer: until(saturday)}, "desk", saturday)
 		change("flagged", Change{PutOn: []string{"flagged"}}, "desk", saturday)
-		change("read, and unread", Change{Read: new(false)}, "desk", saturday)
+		change("marked unseen", Change{Seen: new(false)}, "desk", saturday)
 		same := change("another day", Change{Timer: until(friday)}, "desk", friday)
 		if again := change("the same day", Change{Timer: until(friday)}, "desk", friday); again.Rev != same.Rev {
 			t.Error("the same timer changed the thread")
@@ -162,7 +162,7 @@ func TestARepeatOfATimer(t *testing.T) {
 	})
 }
 
-// These are the most rows that putting threads off can change: no two share a month, all are unread, and each had another time.
+// These are the most rows that putting threads off can change: no two share a month, all are unseen, and each had another time.
 func TestTheMostThreadsPutOff(t *testing.T) {
 	table := dynamotest.NewTable(t, dynamotest.Faults{})
 	w := newWorld(t, "a1", table)
@@ -230,7 +230,7 @@ func TestTimersAtOnce(t *testing.T) {
 			w.one(c, Change{Thread: id, Place: "day", Timer: until(friday), Arrived: 1})
 			var group sync.WaitGroup
 			for i, change := range []Change{
-				{Timer: until(saturday)}, {Place: "archive", Read: new(false)}, {ClearTimer: true}, {Place: "desk", Timer: until(friday)},
+				{Timer: until(saturday)}, {Place: "archive", Seen: new(false)}, {ClearTimer: true}, {Place: "desk", Timer: until(friday)},
 			} {
 				group.Go(func() {
 					change.Thread, change.Arrived = id, 2

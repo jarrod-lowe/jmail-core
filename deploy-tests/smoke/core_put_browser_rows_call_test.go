@@ -4,7 +4,7 @@
 //
 //	rdk-managed/pipeline/deploy-tests.sh <environment>
 //
-// The browser test moves that message and marks it read, so nothing here says where it is or whether it is unread.
+// The browser test moves that message and marks it seen, so nothing here says where it is or whether it is unseen.
 package smoke_test
 
 import (

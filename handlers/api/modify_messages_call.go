@@ -33,7 +33,7 @@ func (h *Handler) ModifyMessages(
 	}
 
 	thread, err := modify.New(dynamodb.NewFromConfig(config), h.table, request.Acct, user.ID, h.listeners(config)).
-		MarkMessages(ctx, request.IdempotencyKey, request.Body.Thread, request.Body.Messages, request.Body.Read)
+		MarkMessages(ctx, request.IdempotencyKey, request.Body.Thread, request.Body.Messages, request.Body.Seen)
 	var own *modify.OwnError
 	switch {
 	case errors.Is(err, modify.ErrNotFound):

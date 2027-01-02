@@ -85,7 +85,7 @@ func TestARuleSetsATimer(t *testing.T) {
 			{ID: "r2", Steps: []rules.Step{{Run: "message", Args: map[string]any{"message": ref("trigger.message")}},
 				{Run: "timer", Args: map[string]any{"thread": ref("message.thread")}}, {Run: "thread", Args: map[string]any{"thread": ref("message.thread")}},
 				when("timer.what", "is", "newsletter"), when("timer.by", "is", "rule:r"), when("thread.timer", "is", true),
-				{Do: "setMessage", Args: map[string]any{"message": ref("trigger.message"), "read": true}}}}}, afterDays(7, "r", kept)},
+				{Do: "setMessage", Args: map[string]any{"message": ref("trigger.message"), "seen": true}}}}}, afterDays(7, "r", kept)},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
@@ -93,7 +93,7 @@ func TestARuleSetsATimer(t *testing.T) {
 			_, got := w.stores(said(t, 0, "ana"))
 			w.hasTimer(name, got.ThreadID, c.want)
 			if name == "what the next one sees" {
-				w.isRead(got, true, true)
+				w.isSeen(got, true, true)
 			}
 		})
 	}

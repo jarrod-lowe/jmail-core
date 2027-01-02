@@ -64,7 +64,7 @@ func TestCreateMessage(t *testing.T) {
 	if in.Thread.Id != mail.ThreadID || in.Thread.Rev != read.Thread.Rev || in.Thread.Count != 2 || len(read.Messages) != 2 {
 		t.Fatalf("the reply has the thread %+v, and that is %+v", in.Thread, read.Thread)
 	}
-	if note := read.Messages[0]; note.Id != in.MessageId || note.Type != madeuptype.Note || !note.Read || note.Content.Body == nil ||
+	if note := read.Messages[0]; note.Id != in.MessageId || note.Type != madeuptype.Note || !note.Seen || note.Content.Body == nil ||
 		note.Content.Body.Text != "Ring the plumber" {
 		t.Errorf("the note is %+v", note)
 	}
@@ -73,7 +73,7 @@ func TestCreateMessage(t *testing.T) {
 	}
 
 	alone := savedMessage(t, w, "k2", aNote("Buy milk", ""))
-	if alone.Thread.Id == mail.ThreadID || alone.Thread.Count != 1 || alone.Thread.Preview != "Buy milk" || alone.Thread.Unread {
+	if alone.Thread.Id == mail.ThreadID || alone.Thread.Count != 1 || alone.Thread.Preview != "Buy milk" || !alone.Thread.Seen {
 		t.Errorf("a note of its own is in %+v", alone.Thread)
 	}
 	gone := savedMessage(t, w, "k3", aNote("Buy tea", madeUpThread))

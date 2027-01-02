@@ -18,13 +18,13 @@ import (
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/repeats"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/threads"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/threads/threadstest"
-	"github.com/jarrod-lowe/jmail-core/internal/kernel/unread"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/unseen"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
 )
 
-func (w *world) marks(key, thread string, read bool, messages ...string) lists.Thread {
+func (w *world) marks(key, thread string, seen bool, messages ...string) lists.Thread {
 	w.Helper()
-	got, err := w.modifier().MarkMessages(w.Context(), key, thread, messages, read)
+	got, err := w.modifier().MarkMessages(w.Context(), key, thread, messages, seen)
 	if err != nil {
 		w.Fatal(err)
 	}
@@ -34,8 +34,8 @@ func (w *world) marks(key, thread string, read bool, messages ...string) lists.T
 	return got
 }
 
-// unreadAre fails unless these messages of the thread are unread, and no others, as whoever reads the thread has it.
-func (w *world) unreadAre(what, thread string, want ...string) {
+// unseenAre fails unless these messages of the thread are unseen, and no others, as whoever reads the thread has it.
+func (w *world) unseenAre(what, thread string, want ...string) {
 	w.Helper()
 	read, err := threads.Read(w.Context(), w.client, threadstest.Table, w.account, thread, "")
 	if err != nil {
@@ -43,16 +43,16 @@ func (w *world) unreadAre(what, thread string, want ...string) {
 	}
 	var got []string
 	for _, m := range read.Messages {
-		if !m.Read {
+		if !m.Seen {
 			got = append(got, m.ID)
 		}
 	}
 	slices.Sort(got)
 	if want = slices.Sorted(slices.Values(want)); !slices.Equal(got, want) {
-		w.Errorf("%s: %d messages are unread, not %d, or they are others", what, len(got), len(want))
+		w.Errorf("%s: %d messages are unseen, not %d, or they are others", what, len(got), len(want))
 	}
-	if read.Unread != (len(want) > 0) {
-		w.Errorf("%s: whether the thread is unread is %t", what, read.Unread)
+	if read.Seen == (len(want) > 0) {
+		w.Errorf("%s: whether the thread is unseen is %t", what, !read.Seen)
 	}
 }
 
@@ -72,28 +72,28 @@ func TestMarkingSomeMessages(t *testing.T) {
 		}
 		id := text(w.row(rows.MessageKey(w.account, ids[0]))["thread"])
 		w.answered("c", id, start.Add(time.Hour))
-		w.unreadAre("at first", id, ids...)
+		w.unseenAre("at first", id, ids...)
 
-		if got := w.marks("k1", id, true, ids[1], ids[3]); !got.Unread {
-			t.Error("the thread is read, though two messages aren't")
+		if got := w.marks("k1", id, true, ids[1], ids[3]); got.Seen {
+			t.Error("the thread is seen, though two messages aren't")
 		}
-		w.unreadAre("two read", id, ids[0], ids[2])
+		w.unseenAre("two seen", id, ids[0], ids[2])
 		w.check(1, id)
-		if got := w.marks("k2", id, true, ids[2], ids[0]); got.Unread {
-			t.Error("the thread is unread, though no message is")
+		if got := w.marks("k2", id, true, ids[2], ids[0]); !got.Seen {
+			t.Error("the thread is unseen, though no message is")
 		}
-		w.unreadAre("all read", id)
+		w.unseenAre("all seen", id)
 		w.check(0, id)
-		if got := w.marks("k3", id, false, ids[1]); !got.Unread {
-			t.Error("the thread is read, though a message isn't")
+		if got := w.marks("k3", id, false, ids[1]); got.Seen {
+			t.Error("the thread is seen, though a message isn't")
 		}
-		w.unreadAre("an older one unread", id, ids[1])
+		w.unseenAre("an older one unseen", id, ids[1])
 		w.check(1, id)
-		// Marking the thread marks only its last message unread, though the thread is unread.
-		w.one("k4", Change{Thread: id, Read: new(false)})
-		w.unreadAre("the last one unread too", id, ids[1], ids[3])
-		w.one("k5", Change{Thread: id, Read: new(true), Arrived: 4})
-		w.unreadAre("the thread read", id)
+		// Marking the thread marks only its last message unseen, though the thread is unseen.
+		w.one("k4", Change{Thread: id, Seen: new(false)})
+		w.unseenAre("the last one unseen too", id, ids[1], ids[3])
+		w.one("k5", Change{Thread: id, Seen: new(true), Arrived: 4})
+		w.unseenAre("the thread seen", id)
 		w.check(0, id)
 
 		log := w.changesOf()
@@ -112,7 +112,7 @@ func TestMarkingWhatIsSoAlready(t *testing.T) {
 		stored := w.said("c", in, start)
 		id := stored.ThreadID
 		before := w.row(rows.ThreadKey(w.account, id))
-		if got := w.marks("k1", id, false, stored.MessageID); got.Rev != text(before[rows.Rev]) || !got.Unread {
+		if got := w.marks("k1", id, false, stored.MessageID); got.Rev != text(before[rows.Rev]) || got.Seen {
 			t.Error("the thread changed")
 		}
 		w.heard.Expect(t, "nothing changed")
@@ -120,8 +120,8 @@ func TestMarkingWhatIsSoAlready(t *testing.T) {
 			t.Error("the log says that something changed")
 		}
 		w.marks("k2", id, true, stored.MessageID)
-		w.heard.Expect(t, "marked read", w.account+"/"+id)
-		if got := w.marks("k1", id, false, stored.MessageID); got.Unread {
+		w.heard.Expect(t, "marked seen", w.account+"/"+id)
+		if got := w.marks("k1", id, false, stored.MessageID); !got.Seen {
 			t.Error("the repeat undid another change")
 		}
 		w.heard.Expect(t, "a repeat")
@@ -135,7 +135,7 @@ func TestMarkingWithAKeyOfAnotherRequest(t *testing.T) {
 	id := one.ThreadID
 	w.marks("k1", id, true, one.MessageID)
 	for name, again := range map[string]func() error{
-		"unread": func() error {
+		"unseen": func() error {
 			_, err := w.modifier().MarkMessages(t.Context(), "k1", id, []string{one.MessageID}, false)
 			return err
 		},
@@ -144,7 +144,7 @@ func TestMarkingWithAKeyOfAnotherRequest(t *testing.T) {
 			return err
 		},
 		"another call": func() error {
-			_, err := w.modifier().Do(t.Context(), "k1", []Change{{Thread: id, Read: new(true), Arrived: 1}})
+			_, err := w.modifier().Do(t.Context(), "k1", []Change{{Thread: id, Seen: new(true), Arrived: 1}})
 			return err
 		},
 	} {
@@ -152,7 +152,7 @@ func TestMarkingWithAKeyOfAnotherRequest(t *testing.T) {
 			t.Errorf("%s: the error is %v", name, err)
 		}
 	}
-	w.unreadAre("after those", id, two.MessageID)
+	w.unseenAre("after those", id, two.MessageID)
 }
 
 // If one of the messages can't be marked, none is.
@@ -176,8 +176,8 @@ func TestMarkingWhatCanNotBeMarked(t *testing.T) {
 				t.Errorf("%s: the error is %v", name, err)
 			}
 		}
-		for _, read := range []bool{true, false} {
-			_, err := w.modifier().MarkMessages(t.Context(), "k1", id, []string{stored.MessageID, own}, read)
+		for _, seen := range []bool{true, false} {
+			_, err := w.modifier().MarkMessages(t.Context(), "k1", id, []string{stored.MessageID, own}, seen)
 			if of, ok := errors.AsType[*OwnError](err); !ok || !slices.Equal(of.Messages, []int{1}) {
 				t.Errorf("one of its own: the error is %v", err)
 			}
@@ -185,7 +185,7 @@ func TestMarkingWhatCanNotBeMarked(t *testing.T) {
 		if n := len(w.changesOf()); n != 0 {
 			t.Errorf("there are %d changes", n)
 		}
-		w.unreadAre("after those", id, stored.MessageID)
+		w.unseenAre("after those", id, stored.MessageID)
 		w.check(2, id, other.ThreadID)
 	})
 }
@@ -215,13 +215,13 @@ func TestMarkingAHundredMessages(t *testing.T) {
 		ids = append(ids, w.said("c", in, start.Add(time.Duration(n)*time.Second)).MessageID)
 	}
 	id := text(w.row(rows.MessageKey("a1", ids[0]))["thread"])
-	if n := len(unread.Of(w.row(rows.ThreadKey("a1", id)))); n != 1 {
+	if n := len(unseen.Of(w.row(rows.ThreadKey("a1", id)))); n != 1 {
 		t.Errorf("the numbers are in %d ranges, not 1", n)
 	}
-	for i, read := range []bool{true, false} {
+	for i, seen := range []bool{true, false} {
 		had := len(table.Requests())
-		if got := w.marks("k"+strconv.Itoa(i), id, read, ids...); got.Unread == read {
-			t.Errorf("read is %t, and unread too", read)
+		if got := w.marks("k"+strconv.Itoa(i), id, seen, ids...); got.Seen != seen {
+			t.Errorf("it was to be seen: %t. It is unseen: %t", seen, !got.Seen)
 		}
 		// The key, the log, the thread, and a row and a month in each of three lists.
 		if got := transactions(table.Requests()[had:]); !slices.Equal(got, []int{9}) {
@@ -231,27 +231,27 @@ func TestMarkingAHundredMessages(t *testing.T) {
 	w.check(1, id)
 }
 
-// The messages of a thread from before step 5.4 have no numbers. Those that are marked unread get one, each its own.
+// The messages of a thread from before step 5.4 have no numbers. Those that are marked unseen get one, each its own.
 func TestMarkingOldMessages(t *testing.T) {
 	everywhere(t, dynamotest.Faults{}, func(t *testing.T, w *world) {
-		old := w.old("c", 5, false)
+		old := w.old("c", 5, true)
 		id, ids := old[0].ThreadID, idsOf(old)
-		w.unreadAre("at first", id)
+		w.unseenAre("at first", id)
 		// One after another, and not in their order, so that a position among those with no number would come twice.
 		w.marks("k1", id, false, ids[2])
-		w.unreadAre("one", id, ids[2])
+		w.unseenAre("one", id, ids[2])
 		w.marks("k2", id, false, ids[3], ids[0])
-		w.unreadAre("three", id, ids[0], ids[2], ids[3])
+		w.unseenAre("three", id, ids[0], ids[2], ids[3])
 		w.marks("k3", id, true, ids[2])
-		w.marks("k4", id, true, ids[1]) // which is read, and has no number
-		w.unreadAre("two", id, ids[0], ids[3])
+		w.marks("k4", id, true, ids[1]) // which is seen, and has no number
+		w.unseenAre("two", id, ids[0], ids[3])
 		w.check(1, id)
-		w.one("k5", Change{Thread: id, Read: new(false)})
-		w.unreadAre("the last one too", id, ids[0], ids[3], ids[4])
+		w.one("k5", Change{Thread: id, Seen: new(false)})
+		w.unseenAre("the last one too", id, ids[0], ids[3], ids[4])
 		next := w.arrives("c", start.Add(-time.Hour), false).MessageID
-		w.unreadAre("a new one too", id, ids[0], ids[3], ids[4], next)
+		w.unseenAre("a new one too", id, ids[0], ids[3], ids[4], next)
 		w.marks("k6", id, false, ids...)
-		w.unreadAre("all of them", id, append(slices.Clone(ids), next)...)
+		w.unseenAre("all of them", id, append(slices.Clone(ids), next)...)
 		numbers := map[int64]bool{}
 		for _, m := range ids {
 			numbers[number(w.row(rows.MessageKey(w.account, m))[arrived])] = true
@@ -262,32 +262,32 @@ func TestMarkingOldMessages(t *testing.T) {
 			}
 		}
 		w.check(1, id)
-		w.one("k7", Change{Thread: id, Read: new(true), Arrived: 5})
-		w.unreadAre("those that the person knew of are read", id, next)
+		w.one("k7", Change{Thread: id, Seen: new(true), Arrived: 5})
+		w.unseenAre("those that the person knew of are seen", id, next)
 		w.check(1, id)
 	})
 }
 
-// A thread that was unread before step 5.6 stays so because of its last message, whatever happens to it next.
-func TestAnUnreadThreadFromBeforeThis(t *testing.T) {
+// A thread that was unseen before step 5.6 stays so because of its last message, whatever happens to it next.
+func TestAnUnseenThreadFromBeforeThis(t *testing.T) {
 	everywhere(t, dynamotest.Faults{}, func(t *testing.T, w *world) {
 		for name, c := range map[string]struct {
 			change func(id string, old []string) string // it gives a message that came in
-			unread []int                                // which of the old ones are, after it
+			unseen []int                                // which of the old ones are, after it
 		}{
 			"nothing": {func(string, []string) string { return "" }, []int{2}},
 			"a new message": {func(id string, _ []string) string {
 				return w.arrives(id, start.Add(time.Hour), false).MessageID
 			}, []int{2}},
-			"an older one unread": {func(id string, old []string) string {
+			"an older one unseen": {func(id string, old []string) string {
 				w.marks("k"+id, id, false, old[0])
 				return ""
 			}, []int{0, 2}},
-			"the last one read": {func(id string, old []string) string {
+			"the last one seen": {func(id string, old []string) string {
 				w.marks("k"+id, id, true, old[2])
 				return ""
 			}, nil},
-			"the last one unread, as it is": {func(id string, old []string) string {
+			"the last one unseen, as it is": {func(id string, old []string) string {
 				w.marks("k"+id, id, false, old[2])
 				return ""
 			}, []int{2}},
@@ -295,7 +295,7 @@ func TestAnUnreadThreadFromBeforeThis(t *testing.T) {
 				w.one("k"+id, Change{Thread: id, Place: "now", Arrived: 3})
 				return ""
 			}, []int{2}},
-			"a new message, and the last old one read": {func(id string, old []string) string {
+			"a new message, and the last old one seen": {func(id string, old []string) string {
 				next := w.arrives(id, start.Add(time.Hour), false).MessageID
 				w.marks("k"+id, id, true, old[2])
 				return next
@@ -303,7 +303,7 @@ func TestAnUnreadThreadFromBeforeThis(t *testing.T) {
 		} {
 			for _, numbered := range []bool{false, true} {
 				conversation := fmt.Sprint(name, numbered)
-				messages := w.old(conversation, 3, true)
+				messages := w.old(conversation, 3, false)
 				id, old := messages[0].ThreadID, idsOf(messages)
 				if numbered { // it is from between those steps
 					row := w.row(rows.ThreadKey(w.account, id))
@@ -322,10 +322,10 @@ func TestAnUnreadThreadFromBeforeThis(t *testing.T) {
 				if next := c.change(id, old); next != "" {
 					want = append(want, next)
 				}
-				for _, i := range c.unread {
+				for _, i := range c.unseen {
 					want = append(want, old[i])
 				}
-				w.unreadAre(conversation, id, want...)
+				w.unseenAre(conversation, id, want...)
 			}
 		}
 	})
@@ -343,21 +343,21 @@ func (w *world) keyTo(thread, conversation string) rows.Item {
 // than fit in a change are refused, with nothing changed.
 func TestTooManyOldMessages(t *testing.T) {
 	w := newWorld(t, "a1", dynamotest.NewTable(t, dynamotest.Faults{}))
-	messages := w.old("c", 60, false)
+	messages := w.old("c", 60, true)
 	id := messages[0].ThreadID
 	if _, err := w.modifier().MarkMessages(t.Context(), "k1", id, idsOf(messages), false); err == nil {
 		t.Error("60 are marked")
 	}
-	w.unreadAre("after that", id)
+	w.unseenAre("after that", id)
 	w.marks("k1", id, false, idsOf(messages)[:35]...)
 	w.check(1, id)
 }
 
 // Several people mark messages while others arrive. In the end the thread, its messages and its lists agree, and no message
-// that nobody marked is read.
+// that nobody marked is seen.
 func TestMarkingMessagesAtOnce(t *testing.T) {
 	everywhere(t, dynamotest.Faults{Conflict: 0.05}, func(t *testing.T, w *world) {
-		messages := w.old("c", 6, true)
+		messages := w.old("c", 6, false)
 		id, ids := messages[0].ThreadID, idsOf(messages)
 		done := make(chan struct{})
 		var group sync.WaitGroup
@@ -373,7 +373,7 @@ func TestMarkingMessagesAtOnce(t *testing.T) {
 					key := fmt.Sprintf("p%d-%d", person, n)
 					var err error
 					if n%4 == 0 {
-						_, err = w.modifier().Do(t.Context(), key, []Change{{Thread: id, Read: new(true), Arrived: 6}})
+						_, err = w.modifier().Do(t.Context(), key, []Change{{Thread: id, Seen: new(true), Arrived: 6}})
 					} else {
 						_, err = w.modifier().MarkMessages(t.Context(), key, id, some, rand.IntN(2) == 0)
 					}
@@ -399,8 +399,8 @@ func TestMarkingMessagesAtOnce(t *testing.T) {
 			had[n] = true
 		}
 		for _, m := range later {
-			if w.isRead(m) {
-				t.Error("a message is read that nobody marked")
+			if w.isSeen(m) {
+				t.Error("a message is seen that nobody marked")
 			}
 		}
 		w.check(1, id)

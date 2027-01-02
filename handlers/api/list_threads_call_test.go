@@ -14,7 +14,7 @@ import (
 )
 
 func TestListThreads(t *testing.T) {
-	for _, list := range []string{"inbox", "now", "day", "trash", "spam", "all", "unread"} {
+	for _, list := range []string{"inbox", "now", "day", "trash", "spam", "all", "unseen"} {
 		caller := &member{t: t, accounts: []string{"a1", "a2"}}
 		reply, err := newHandler(t).ListThreads(t.Context(), calls.ListThreadsRequest{Acct: "a2", List: list}, caller)
 		if err != nil {

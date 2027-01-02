@@ -49,7 +49,7 @@
     "name.module.thread.gives.id": "ID",
     "name.module.thread.gives.place": "place",
     "name.module.thread.gives.labels": "labels",
-    "name.module.thread.gives.hasUnread": "has unread",
+    "name.module.thread.gives.seen": "seen",
     "name.module.thread.gives.onlyFrom": "only from",
     "name.module.thread.gives.timer": "timer",
     "name.module.timer": "Timer",
@@ -88,7 +88,7 @@
     "name.argument.thread": "thread",
     "name.argument.place": "place",
     "name.argument.label": "label",
-    "name.argument.read": "read",
+    "name.argument.seen": "seen",
     "name.argument.senderKind": "sender kind",
     "name.argument.about": "about",
     "name.argument.at": "at",
@@ -153,7 +153,7 @@
     "about.module.thread.gives.id": "The thread itself, to compare with another.",
     "about.module.thread.gives.place": "Where the thread is. Missing until a new one has been given a place.",
     "about.module.thread.gives.labels": "The labels on it.",
-    "about.module.thread.gives.hasUnread": "Whether anything in it is unread, not counting a message that just arrived.",
+    "about.module.thread.gives.seen": "Whether all of it is seen, not counting a message that just arrived.",
     "about.module.thread.gives.onlyFrom": "The one address that all its mail is from, not counting a message that just arrived. Missing if there are several, or if any of it is unproven.",
     "about.module.thread.gives.timer": "Whether the thread has a timer. Missing if it has none, or if a rule above moved it.",
     "about.module.timer": "Looks at the timer of a thread, with the values that whoever set it gave it. When time comes, it is the timer that came.",
@@ -176,8 +176,8 @@
     "about.action.moveThread": "Moves the thread to a place, if no rule above did.",
     "about.action.labelThread": "Puts a label on the thread, unless you took that label off yourself.",
     "about.action.unlabelThread": "Takes a label off the thread, unless you put it on yourself.",
-    "about.action.setThread": "Marks the whole thread as read, or its newest message as unread, if no rule above did.",
+    "about.action.setThread": "Marks the whole thread as seen, or its newest message as unseen, if no rule above did.",
     "about.action.setTimer": "Sets a timer on the thread, if no rule above did, with any values that you name. When its time comes, the rules for that can read them.",
-    "about.action.setMessage": "Marks the message as read or unread, or says what kind of sender it is from or what it is about."
+    "about.action.setMessage": "Marks the message as seen or unseen, or says what kind of sender it is from or what it is about."
   }
 }

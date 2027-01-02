@@ -23,7 +23,7 @@ import (
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/ownrules"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/rules"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/threading"
-	"github.com/jarrod-lowe/jmail-core/internal/kernel/unread"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/unseen"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
 )
 
@@ -49,11 +49,11 @@ type placing struct {
 	at     time.Time        // when what the rules run on happened
 	// The rules that decided, or core.
 	threadBy, placeBy string
-	read              bool // whether a rule marked the message read. Only one that came in can be unread
+	seen              bool // whether a rule marked the message seen. Only one that came in can be unseen
 	labels            map[string]labelling
 	again             bool // whether the message was there, and only its thread's place is to be decided
 	cut               bool // whether the message has more participants than the envelope here does
-	readBy            string
+	seenBy            string
 	senderKind        contract.SenderKind // what the message's type said, or a rule. Empty if nothing did
 	senderKindBy      string
 	about             *contract.About // what a rule said that the message is about, or nil
@@ -62,9 +62,9 @@ type placing struct {
 	// With the rules for a thread:
 	row, before rows.Item // the thread as the change leaves it without these rules, and as it was before the change
 	movedBy     string    // who moved it, as rules have it
-	marked      bool      // whether somebody marked it read or unread in the same change
+	marked      bool      // whether somebody marked it seen or unseen in the same change
 	timed       bool      // whether somebody set its timer in the same change
-	unread      *bool     // whether a rule marked it unread, or read, or nil if none did
+	threadSeen  *bool     // whether a rule marked it seen, or unseen, or nil if none did
 }
 
 // modules are what a rule can run, by name, as the registry has them, and actions what it can do. What a type found out itself
@@ -106,7 +106,7 @@ func (d *delivery) placed(ctx context.Context, tx *commit.Tx, finder *threading.
 		return nil, err
 	}
 	if crashed {
-		p.read, p.senderKind, p.about = false, d.envelope.SenderKind, nil
+		p.seen, p.senderKind, p.about = false, d.envelope.SenderKind, nil
 	}
 	if crashed || p.thread == "" || p.place == "" {
 		p.thread, p.threadBy = p.fresh, lists.ByCore
@@ -195,7 +195,7 @@ type Moved struct {
 	Account, Thread string
 	Before, After   rows.Item       // its row before the change, which has read that, and as the change leaves it
 	Looked          map[string]bool // the threads that other rules looked at in the same change
-	Marked          bool            // whether somebody marked it read or unread in the same change, which then stands
+	Marked          bool            // whether somebody marked it seen or unseen in the same change, which then stands
 	Timed           bool            // whether somebody set its timer in the same change, which then stands too, unless a rule moves it
 	At              time.Time
 }
@@ -231,14 +231,14 @@ func forThread(
 func (p *placing) changed(ctx context.Context, thread rows.Item) (rows.Item, error) {
 	thread, err := p.withLabels(ctx, p.moved(thread))
 	switch {
-	case err != nil || p.unread == nil:
+	case err != nil || p.threadSeen == nil:
 		return thread, err
-	case *p.unread:
-		thread, _, err = unread.MarkLast(ctx, p.tx, p.account, thread)
+	case !*p.threadSeen:
+		thread, _, err = unseen.MarkLast(ctx, p.tx, p.account, thread)
 		return thread, err
 	}
 	thread = maps.Clone(thread)
-	unread.Numbers(nil).Save(thread)
+	unseen.Numbers(nil).Save(thread)
 	return thread, nil
 }
 
@@ -453,7 +453,7 @@ func (p *placing) isFree(thread string) bool {
 //   - id: its ID, to compare with that of a thread that somebody picked.
 //   - place: the ID of its place, once it has one.
 //   - labels: a list of the IDs of its other labels, which can be empty.
-//   - hasUnread: whether anything in it is unread, this message aside. When a move runs the rules again for messages that
+//   - seen: whether nothing in it is unseen, this message aside. When a move runs the rules again for messages that
 //     somebody missed, those count too, so that a rule that looks at this doesn't hide them.
 //   - onlyFrom: who all its mail is from, if that is sure and one address, this message aside.
 //   - timer: true if it has a timer, and missing otherwise. OfTimer gives what that is.
@@ -486,9 +486,9 @@ func (p *placing) OfThread(ctx context.Context, args rules.Values) (rules.Values
 		for _, label := range lists.Others(row) {
 			on = append(on, rules.ID(label))
 		}
-		values["labels"], values["hasUnread"] = on, unread.Of(row) != nil
-		if thread == p.thread && p.unread != nil {
-			values["hasUnread"] = *p.unread && unread.LastIn(row) != nil
+		values["labels"], values["seen"] = on, unseen.Of(row) == nil
+		if thread == p.thread && p.threadSeen != nil {
+			values["seen"] = *p.threadSeen || unseen.LastIn(row) == nil
 		}
 	}
 	// A rule compares only the text, and not its capitals. So an address that would only look the same as the message's sender
@@ -605,23 +605,23 @@ func (p *placing) move(_ context.Context, by string, args rules.Values) (rules.V
 }
 
 // set takes message, and at least one of these. It sets each of them that no rule above did, or none if anything is wrong.
-//   - read: true or false.
+//   - seen: true or false.
 //   - senderKind: one of those that there are.
 //   - about: what a module gave.
 func (p *placing) set(_ context.Context, by string, args rules.Values) (rules.Values, error) {
-	read, hasRead := args["read"].(bool)
+	seen, hasSeen := args["seen"].(bool)
 	kind, hasKind := args["senderKind"].(string)
 	about, hasAbout := args["about"].(contract.About)
-	wrong := args["read"] != nil && !hasRead || args["senderKind"] != nil && !slices.Contains(registered.SenderKinds, kind) ||
+	wrong := args["seen"] != nil && !hasSeen || args["senderKind"] != nil && !slices.Contains(registered.SenderKinds, kind) ||
 		args["about"] != nil && !hasAbout
-	if wrong || !hasRead && !hasKind && !hasAbout {
+	if wrong || !hasSeen && !hasKind && !hasAbout {
 		return nil, rules.ErrUnknown
 	}
 	if idOf(args["message"]) != p.message || p.again { // of one that is there, only its thread's place is to be decided
 		return nil, nil
 	}
-	if hasRead && p.readBy == "" {
-		p.read, p.readBy = read, by
+	if hasSeen && p.seenBy == "" {
+		p.seen, p.seenBy = seen, by
 	}
 	if hasKind && p.senderKindBy == "" {
 		p.senderKind, p.senderKindBy = contract.SenderKind(kind), by
@@ -632,15 +632,15 @@ func (p *placing) set(_ context.Context, by string, args rules.Values) (rules.Va
 	return nil, nil
 }
 
-// setThread takes thread, and read: true or false. It marks the whole thread read, or its last message that came in unread,
+// setThread takes thread, and seen: true or false. It marks the whole thread seen, or its last message that came in unseen,
 // unless a rule above or a person in the same change marked it.
 func (p *placing) setThread(_ context.Context, _ string, args rules.Values) (rules.Values, error) {
-	read, ok := args["read"].(bool)
+	seen, ok := args["seen"].(bool)
 	if !ok {
 		return nil, rules.ErrUnknown
 	}
-	if idOf(args["thread"]) == p.thread && p.unread == nil && !p.marked {
-		p.unread = new(!read)
+	if idOf(args["thread"]) == p.thread && p.threadSeen == nil && !p.marked {
+		p.threadSeen = &seen
 	}
 	return nil, nil
 }

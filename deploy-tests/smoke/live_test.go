@@ -61,9 +61,9 @@ func TestLiveTellsOfAThreadThatChanged(t *testing.T) {
 	arrived := arrivedOf(t, stored.ThreadID)
 	s, _ := listening(t)
 	hearsSoon(t, s, func(try int) string {
-		unread := try%2 != 0
-		change := map[string]any{"id": stored.ThreadID, "read": !unread, "arrived": arrived}
-		isNow(t, modifyThreads(t, madeup.Account, rand.Text(), change), unread)
+		unseen := try%2 != 0
+		change := map[string]any{"id": stored.ThreadID, "seen": !unseen, "arrived": arrived}
+		isNow(t, modifyThreads(t, madeup.Account, rand.Text(), change), unseen)
 		return stored.ThreadID
 	})
 }

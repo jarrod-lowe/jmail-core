@@ -378,7 +378,7 @@ func canBeSaved(t *testing.T, event calls.RuleEvent, types map[string]string, le
 					try := step(form, part, a.Key, value)
 					args := try["args"].(map[string]any)
 					if part.NeedsAny && a.Needed {
-						args["read"] = true
+						args["seen"] = true
 					}
 					tries = append(tries, try)
 				}

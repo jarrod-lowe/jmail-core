@@ -168,7 +168,7 @@ func TestAPrivateMessageIsQuiet(t *testing.T) {
 		messages               []*delivery
 		subject, preview, last string
 		lastAt                 int
-		unread                 bool
+		unseen                 bool
 	}{
 		"a note alone":               {[]*delivery{note(1)}, "", "A note", "n", 1, false},
 		"two notes":                  {[]*delivery{note(1), note(2)}, "", "A note", "n", 2, false},
@@ -186,8 +186,8 @@ func TestAPrivateMessageIsQuiet(t *testing.T) {
 			text(thread[last]) != rows.Position(at, one.last) || numberOf(thread["lastAt"]) != at.UnixMilli() {
 			t.Errorf("%s: the thread is %v", name, thread)
 		}
-		if isUnread := thread["unread"] != nil && thread["unread"] != boolean(false); one.unread && !isUnread {
-			t.Errorf("%s: the thread isn't unread", name)
+		if seen, ok := thread["seen"].(*types.AttributeValueMemberBOOL); one.unseen && (!ok || seen.Value) {
+			t.Errorf("%s: the thread isn't unseen", name)
 		}
 		if numberOf(thread["count"]) != int64(len(one.messages)) {
 			t.Errorf("%s: the count is wrong", name)

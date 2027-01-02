@@ -23,7 +23,7 @@ import (
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/ownlabels"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/ownrules"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/rules"
-	"github.com/jarrod-lowe/jmail-core/internal/kernel/unread"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/unseen"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
 )
 
@@ -284,8 +284,8 @@ func TestTheRuleMoreSpam(t *testing.T) {
 			if c.joins {
 				decided(t, row, "more-spam", "")
 				w.isInAsBefore(got.ThreadID, "spam", "inbox")
-				if unread, _ := w.rowOf(got.ThreadID)["unread"].(*types.AttributeValueMemberBOOL); unread == nil || !unread.Value {
-					t.Error("the thread is read")
+				if seen, _ := w.rowOf(got.ThreadID)["seen"].(*types.AttributeValueMemberBOOL); seen == nil || seen.Value {
+					t.Error("the thread is seen")
 				}
 				return
 			}
@@ -419,7 +419,7 @@ func TestWhatNoRuleCanDo(t *testing.T) {
 		"move before it is in one": {"inbox", false, func(there string) []rules.Step { return []rules.Step{move(id(there), id("archive")), join(id(there))} },
 			true, "r", "inbox", ""},
 		"move to what isn't a place": {"inbox", false, func(there string) []rules.Step {
-			return []rules.Step{join(id(there)), move(ref("joinThread.thread"), id("unread"))}
+			return []rules.Step{join(id(there)), move(ref("joinThread.thread"), id("unseen"))}
 		},
 			true, "r", "inbox", ""},
 		"the first move counts": {"inbox", false, func(there string) []rules.Step {
@@ -456,31 +456,31 @@ func TestWhatNoRuleCanDo(t *testing.T) {
 	}
 }
 
-func marks(read bool) rules.Step {
-	return rules.Step{Do: "setMessage", Args: map[string]any{"message": ref("trigger.message"), "read": read}}
+func marks(seen bool) rules.Step {
+	return rules.Step{Do: "setMessage", Args: map[string]any{"message": ref("trigger.message"), "seen": seen}}
 }
 
-// isRead checks whether a message is read, and whether its thread is.
-func (w *world) isRead(stored Committed, message, thread bool) {
+// isSeen checks whether a message is seen, and whether its thread is.
+func (w *world) isSeen(stored Committed, message, thread bool) {
 	w.Helper()
 	row := w.rowOf(stored.ThreadID)
 	for _, one := range w.rows("M#" + stored.MessageID) {
 		at, err := time.Parse(time.RFC3339Nano, text(one["sortAt"]))
 		w.must(err)
-		if unread.Is(row, rows.Position(at, stored.MessageID), numberOf(one[arrived])) == message {
-			w.Errorf("whether the message is read isn't %t", message)
+		if unseen.Is(row, rows.Position(at, stored.MessageID), numberOf(one[arrived])) == message {
+			w.Errorf("whether the message is seen isn't %t", message)
 		}
 	}
-	same(w.T, "whether the thread is unread", rows.Item{"unread": row["unread"]}, rows.Item{"unread": boolean(!thread)})
+	same(w.T, "whether the thread is seen", rows.Item{"seen": row["seen"]}, rows.Item{"seen": boolean(thread)})
 }
 
 // A message that comes late is one that nobody has seen, whatever its time.
-func TestTheRuleNewMailIsUnread(t *testing.T) {
+func TestTheRuleNewMailIsUnseen(t *testing.T) {
 	w := newWorld(t)
 	_, first := w.stores(said(t, 1, "ana"))
-	w.isRead(first, false, false)
+	w.isSeen(first, false, false)
 	row := w.rowOf(first.ThreadID)
-	unread.Numbers(nil).Save(row)
+	unseen.Numbers(nil).Save(row)
 	w.put(row)
 	late := said(t, 0, "ben")
 	late.envelope.Threading.Weak = nil
@@ -488,25 +488,25 @@ func TestTheRuleNewMailIsUnread(t *testing.T) {
 	if got.ThreadID != first.ThreadID {
 		t.Fatal("it is in another thread")
 	}
-	w.isRead(got, false, false)
-	w.isRead(first, true, false)
+	w.isSeen(got, false, false)
+	w.isSeen(first, true, false)
 
 	mine := said(t, 2, "me")
 	mine.envelope.Direction = contract.DirectionOut
 	_, own := w.stores(mine)
-	w.isRead(own, true, true)
+	w.isSeen(own, true, true)
 }
 
-// A rule can mark mail read. That never hides something else that is unread, and the first rule to choose decides.
+// A rule can mark mail seen. That never hides something else that is unseen, and the first rule to choose decides.
 func TestARuleThatMarksRead(t *testing.T) {
 	w := newWorld(t)
 	was := starting()
 	alone := rules.Rule{ID: "r", Steps: []rules.Step{marks(true), marks(false)}}
 	w.has(append([]rules.Rule{alone}, was...)...)
 	_, first := w.stores(said(t, 0, "ana"))
-	w.isRead(first, true, true)
+	w.isSeen(first, true, true)
 	_, newer := w.stores(said(t, 4, "ana"))
-	w.isRead(newer, true, true)
+	w.isSeen(newer, true, true)
 	if newer.ThreadID != first.ThreadID {
 		t.Fatal("it is in another thread")
 	}
@@ -516,34 +516,34 @@ func TestARuleThatMarksRead(t *testing.T) {
 	if second.ThreadID != first.ThreadID {
 		t.Fatal("it is in another thread")
 	}
-	w.isRead(second, false, false)
+	w.isSeen(second, false, false)
 
 	w.has(append([]rules.Rule{alone}, was...)...)
 	_, third := w.stores(said(t, 2, "ana"))
-	w.isRead(third, true, false)
-	w.isRead(second, false, false)
+	w.isSeen(third, true, false)
+	w.isSeen(second, false, false)
 	if after := w.rowOf(first.ThreadID); !strings.HasSuffix(text(after[lastIn]), "#"+third.MessageID) || w.number(after[arrived]).Int64() != 4 {
-		t.Error("the message that is read has no number, or isn't the last that came in")
+		t.Error("the message that is seen has no number, or isn't the last that came in")
 	}
 
 	w.has(append([]rules.Rule{{ID: "other", Steps: []rules.Step{
-		{Do: "setMessage", Args: map[string]any{"message": id(first.MessageID), "read": true}},
-		{Do: "setMessage", Args: map[string]any{"message": ref("trigger.message"), "read": "yes"}},
+		{Do: "setMessage", Args: map[string]any{"message": id(first.MessageID), "seen": true}},
+		{Do: "setMessage", Args: map[string]any{"message": ref("trigger.message"), "seen": "yes"}},
 		marks(true),
 	}}}, was...)...)
 	_, fourth := w.stores(said(t, 3, "ana"))
-	w.isRead(fourth, false, false) // another message isn't the rule's, and what it doesn't know ends it
-	if got := unread.Of(w.rowOf(first.ThreadID)); !slices.Equal(got, unread.Numbers{{From: 3, To: 3}, {From: 5, To: 5}}) {
-		t.Errorf("the unread messages are %v", got)
+	w.isSeen(fourth, false, false) // another message isn't the rule's, and what it doesn't know ends it
+	if got := unseen.Of(w.rowOf(first.ThreadID)); !slices.Equal(got, unseen.Numbers{{From: 3, To: 3}, {From: 5, To: 5}}) {
+		t.Errorf("the unseen messages are %v", got)
 	}
 }
 
-// A thread that was unread before step 5.6 is unread because of its last message. That stays so when another comes in, also
-// if that is read. A message from before step 5.4 has no number, and gets one then.
-func TestAMessageInAnUnreadThreadFromBeforeThis(t *testing.T) {
-	for _, read := range []bool{false, true} {
+// A thread that was unseen before step 5.6 is unseen because of its last message. That stays so when another comes in, also
+// if that is seen. A message from before step 5.4 has no number, and gets one then.
+func TestAMessageInAnUnseenThreadFromBeforeThis(t *testing.T) {
+	for _, seen := range []bool{false, true} {
 		for _, numbered := range []bool{false, true} {
-			t.Run(fmt.Sprintf("read %t, numbered %t", read, numbered), func(t *testing.T) {
+			t.Run(fmt.Sprintf("seen %t, numbered %t", seen, numbered), func(t *testing.T) {
 				w := newWorld(t)
 				_, first := w.stores(said(t, 0, "ana"))
 				_, second := w.stores(said(t, 1, "ana"))
@@ -555,19 +555,19 @@ func TestAMessageInAnUnreadThreadFromBeforeThis(t *testing.T) {
 					}
 				}
 				row := w.rowOf(id)
-				unread.Numbers(nil).Save(row)
-				row["unread"] = boolean(true)
+				unseen.Numbers(nil).Save(row)
+				row["seen"] = boolean(false)
 				w.put(row)
-				w.isRead(first, true, false)
-				w.isRead(second, false, false)
+				w.isSeen(first, true, false)
+				w.isSeen(second, false, false)
 
-				if read {
+				if seen {
 					w.has(append([]rules.Rule{{ID: "r", Steps: []rules.Step{marks(true)}}}, starting()...)...)
 				}
 				_, third := w.stores(said(t, 2, "ana"))
-				w.isRead(first, true, false)
-				w.isRead(second, false, false)
-				w.isRead(third, read, false)
+				w.isSeen(first, true, false)
+				w.isSeen(second, false, false)
+				w.isSeen(third, seen, false)
 				for _, row := range append(w.rows("M#"+second.MessageID), w.rows("T#"+id)...) {
 					if isOf := text(row[rows.PK]) + text(row[rows.SK]); strings.Contains(isOf, second.MessageID) && numberOf(row[arrived]) != 2 {
 						t.Error("the second message isn't number 2 in one of its rows")
@@ -586,22 +586,22 @@ func sets(fields map[string]any) rules.Step {
 
 // The first rule to set each field decides about that one. Its kind of sender replaces the type's guess.
 func TestARuleThatSetsTheKindOfSender(t *testing.T) {
-	person, bulk, both := map[string]any{"senderKind": "person"}, map[string]any{"senderKind": "bulk"}, map[string]any{"read": true, "senderKind": "bulk"}
+	person, bulk, both := map[string]any{"senderKind": "person"}, map[string]any{"senderKind": "bulk"}, map[string]any{"seen": true, "senderKind": "bulk"}
 	for name, c := range map[string]struct {
 		fields []map[string]any // one for each rule
 		kind   contract.SenderKind
-		read   bool
+		seen   bool
 	}{
 		"none":                     {nil, contract.SenderNotification, false},
 		"one":                      {[]map[string]any{person}, contract.SenderPerson, false},
 		"both at once":             {[]map[string]any{both}, contract.SenderBulk, true},
 		"the first counts":         {[]map[string]any{person, bulk}, contract.SenderPerson, false},
 		"each field by itself":     {[]map[string]any{person, both}, contract.SenderPerson, true},
-		"the other way round":      {[]map[string]any{{"read": false}, both}, contract.SenderBulk, false},
+		"the other way round":      {[]map[string]any{{"seen": false}, both}, contract.SenderBulk, false},
 		"unknown is a choice too":  {[]map[string]any{{"senderKind": "unknown"}, bulk}, contract.SenderUnknown, false},
-		"a kind that there isn't":  {[]map[string]any{{"read": true, "senderKind": "robot"}, bulk}, contract.SenderBulk, false},
-		"an ID is no kind":         {[]map[string]any{{"read": true, "senderKind": id("person")}}, contract.SenderNotification, false},
-		"a read that can't be":     {[]map[string]any{{"read": "yes", "senderKind": "person"}}, contract.SenderNotification, false},
+		"a kind that there isn't":  {[]map[string]any{{"seen": true, "senderKind": "robot"}, bulk}, contract.SenderBulk, false},
+		"an ID is no kind":         {[]map[string]any{{"seen": true, "senderKind": id("person")}}, contract.SenderNotification, false},
+		"a seen that can't be":     {[]map[string]any{{"seen": "yes", "senderKind": "person"}}, contract.SenderNotification, false},
 		"nothing to set":           {[]map[string]any{{}, person}, contract.SenderPerson, false},
 		"it isn't the rule's mail": {[]map[string]any{{"message": id("another"), "senderKind": "person"}}, contract.SenderNotification, false},
 	} {
@@ -613,7 +613,7 @@ func TestARuleThatSetsTheKindOfSender(t *testing.T) {
 			}
 			w.has(append(all, starting()...)...)
 			row, got := w.stores(said(t, 0, "ana"))
-			w.isRead(got, c.read, c.read)
+			w.isSeen(got, c.seen, c.seen)
 			if kind, is := lists.Sender(mapValue(row)); kind != c.kind || !reflect.DeepEqual(is, about(0)) {
 				t.Errorf("the message is of the kind %s, about %+v", kind, is)
 			}
@@ -694,7 +694,7 @@ func TestTheRulesCrash(t *testing.T) {
 			if (got.ThreadID == first.ThreadID) != c.sameThread {
 				t.Errorf("whether it joined isn't %t", c.sameThread)
 			}
-			w.isRead(got, false, false)
+			w.isSeen(got, false, false)
 			if text(row[threadBy]) != c.thread || lists.Place(w.rowOf(got.ThreadID)) != "inbox" {
 				t.Error("it isn't in the inbox, or its thread was chosen by something else")
 			}
@@ -708,9 +708,9 @@ func TestACrashLeavesTheMessageAsItCame(t *testing.T) {
 	defer delete(modules, "crash")
 	after(t, rules.Rule{ID: "crash", Steps: []rules.Step{{Run: "crash"}}})
 	w := newWorld(t)
-	w.has(rules.Rule{ID: "r", Steps: []rules.Step{sets(map[string]any{"read": true, "senderKind": "person"})}})
+	w.has(rules.Rule{ID: "r", Steps: []rules.Step{sets(map[string]any{"seen": true, "senderKind": "person"})}})
 	row, got := w.stores(said(t, 0, "ana"))
-	w.isRead(got, false, false)
+	w.isSeen(got, false, false)
 	if kind := text(row["senderKind"]); kind != "notification" {
 		t.Errorf("it is of the kind %s", kind)
 	}

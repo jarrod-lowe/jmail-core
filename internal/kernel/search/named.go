@@ -19,7 +19,7 @@ import (
 	"golang.org/x/sync/errgroup"
 )
 
-// The index doesn't have a thread's place, its labels or whether it is unread. So a search that goes by those looks up the
+// The index doesn't have a thread's place, its labels or whether it is unseen. So a search that goes by those looks up the
 // messages of such threads first, and names them. "Filters" in SEARCH-DESIGN.md says what it does if there are too many.
 const (
 	maxNamed  = 500  // messages
@@ -31,10 +31,10 @@ const (
 type Wanted struct {
 	Places []string // it is in one of these, or with none in any but trash and spam
 	Labels []string // it has all of these, which can be labels.Flagged too
-	Unread bool     // it is unread. False is any
+	Unseen bool     // it is unseen. False is any
 }
 
-func (w Wanted) isEmpty() bool { return len(w.Places) == 0 && len(w.Labels) == 0 && !w.Unread }
+func (w Wanted) isEmpty() bool { return len(w.Places) == 0 && len(w.Labels) == 0 && !w.Unseen }
 
 func (w Wanted) has(thread lists.Thread) bool {
 	switch {
@@ -43,7 +43,7 @@ func (w Wanted) has(thread lists.Thread) bool {
 	case len(w.Places) == 0 && hidden(thread.Place), len(w.Places) > 0 && !slices.Contains(w.Places, thread.Place):
 		return false
 	}
-	return (thread.Unread || !w.Unread) && !slices.ContainsFunc(w.Labels, func(id string) bool {
+	return (!thread.Seen || !w.Unseen) && !slices.ContainsFunc(w.Labels, func(id string) bool {
 		return !slices.ContainsFunc(thread.Labels, func(l lists.Label) bool { return l.ID == id })
 	})
 }
@@ -62,8 +62,8 @@ func (w Wanted) lists() (ways [][]string) {
 	for _, label := range w.Labels {
 		ways = append(ways, []string{label})
 	}
-	if w.Unread {
-		ways = append(ways, []string{labels.Unread})
+	if w.Unseen {
+		ways = append(ways, []string{labels.Unseen})
 	}
 	return ways
 }

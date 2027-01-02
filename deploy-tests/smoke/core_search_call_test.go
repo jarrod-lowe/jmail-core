@@ -225,7 +225,7 @@ func TestCoreSearchFilters(t *testing.T) {
 	}
 }
 
-// Two messages, each with a thread of its own, are searched for by what their threads are. They end as they were: unread, in
+// Two messages, each with a thread of its own, are searched for by what their threads are. They end as they were: unseen, in
 // the inbox, and without labels.
 func TestCoreSearchFiltersByThread(t *testing.T) {
 	label, _, _ := twoLabels(t)
@@ -244,7 +244,7 @@ func TestCoreSearchFiltersByThread(t *testing.T) {
 	known := arrivedOf(t, one.ThreadID)
 	asItWas := func(thread string) map[string]any {
 		return map[string]any{
-			"id": thread, "arrived": arrivedOf(t, thread), "place": "inbox", "takeOff": []string{label.ID, "flagged"}, "read": false,
+			"id": thread, "arrived": arrivedOf(t, thread), "place": "inbox", "takeOff": []string{label.ID, "flagged"}, "seen": false,
 		}
 	}
 	first, second := asItWas(one.ThreadID), asItWas(two.ThreadID)
@@ -278,14 +278,14 @@ func TestCoreSearchFiltersByThread(t *testing.T) {
 	}
 	// A change counts at once, as the index has nothing of it.
 	is(t, "put on", modifyThreads(t, madeup.Account, rand.Text(), map[string]any{
-		"id": one.ThreadID, "arrived": known, "putOn": []string{label.ID, "flagged"}, "read": true,
+		"id": one.ThreadID, "arrived": known, "putOn": []string{label.ID, "flagged"}, "seen": true,
 	}), http.StatusOK)
 	labelled := map[string]any{"labels": []string{label.ID}, "flagged": true}
 	finds("a label and the flag", labelled, where, one.MessageID)
 	finds("in quotes", labelled, `"accordion"`, one.MessageID)
 	finds("no text", fromSender(sender, labelled), "", one.MessageID)
-	// Each deployment leaves more mail that is unread and in the inbox, so these say incomplete once there is very much of it.
-	look("unread", fromSender(sender, map[string]any{"unread": true}), where, two.MessageID)
+	// Each deployment leaves more mail that is unseen and in the inbox, so these say incomplete once there is very much of it.
+	look("unseen", fromSender(sender, map[string]any{"unseen": true}), where, two.MessageID)
 	look("the inbox", fromSender(sender, map[string]any{"places": []string{"inbox"}, "since": "2025-02-03T00:00:00Z", "before": "2025-02-05T00:00:00Z"}),
 		where, one.MessageID, two.MessageID)
 	is(t, "to the trash", modifyThreads(t, madeup.Account, rand.Text(), map[string]any{

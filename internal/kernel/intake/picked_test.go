@@ -175,7 +175,7 @@ func TestRulesThatNameManyThreads(t *testing.T) {
 		}
 		thread := id(name(n))
 		look := []rules.Step{rules.Step(looksAt(thread)), {If: []any{"thread.id", "is", []any{thread}}},
-			{Do: "setMessage", Args: map[string]any{"message": ref("trigger.message"), "read": true}}}
+			{Do: "setMessage", Args: map[string]any{"message": ref("trigger.message"), "seen": true}}}
 		looking = append(looking, rules.Rule{ID: "look" + strconv.Itoa(n), Steps: look})
 		joining = append(joining, rules.Rule{ID: "join" + strconv.Itoa(n), Steps: []rules.Step{rules.Step(joins(id(name(2*n + 1))))}})
 	}

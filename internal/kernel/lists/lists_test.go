@@ -10,13 +10,13 @@ import (
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
 )
 
-func thread(unread bool, labels ...string) rows.Item {
+func thread(unseen bool, labels ...string) rows.Item {
 	on := rows.Item{}
 	for _, label := range labels {
 		on[label] = Entry("core", 1)
 	}
 	return rows.Item{
-		Labels: &types.AttributeValueMemberM{Value: on}, "unread": &types.AttributeValueMemberBOOL{Value: unread},
+		Labels: &types.AttributeValueMemberM{Value: on}, "seen": &types.AttributeValueMemberBOOL{Value: !unseen},
 	}
 }
 
@@ -26,9 +26,10 @@ func TestOf(t *testing.T) {
 		want   []string
 	}{
 		"no thread":              {nil, nil},
-		"before threads had any": {rows.Item{"unread": &types.AttributeValueMemberBOOL{Value: true}}, nil},
-		"unread":                 {thread(true, "inbox"), []string{"all", "inbox", "unread"}},
-		"read":                   {thread(false, "inbox"), []string{"all", "inbox"}},
+		"before threads had any": {rows.Item{"seen": &types.AttributeValueMemberBOOL{Value: false}}, nil},
+		"unseen":                 {thread(true, "inbox"), []string{"all", "inbox", "unseen"}},
+		"one that doesn't say":   {rows.Item{Labels: thread(true, "inbox")[Labels]}, []string{"all", "inbox"}},
+		"seen":                   {thread(false, "inbox"), []string{"all", "inbox"}},
 		"another label":          {thread(false, "archive", "l1"), []string{"all", "archive", "l1"}},
 		"trash":                  {thread(true, "trash", "l1"), []string{"trash"}},
 		"spam":                   {thread(true, "spam"), []string{"spam"}},
@@ -50,7 +51,7 @@ func TestPutOnAndTakeOff(t *testing.T) {
 		t.Errorf("%d of the labels are the account's own, or the place changed", Own(with))
 	}
 	// It keeps them in the trash, and they are lists again when it leaves.
-	if out := Move(with, "inbox", "you", 6); !slices.Equal(of(out), []string{"all", "flagged", "inbox", "lb_1", "unread"}) {
+	if out := Move(with, "inbox", "you", 6); !slices.Equal(of(out), []string{"all", "flagged", "inbox", "lb_1", "unseen"}) {
 		t.Errorf("out of the trash the lists are %q", of(out))
 	}
 	if without := TakeOff(with, "lb_1", "r"); Has(without, "lb_1") || !Has(without, "flagged") || !Has(with, "lb_1") {
@@ -91,7 +92,7 @@ func TestMove(t *testing.T) {
 	before := thread(true, "inbox", "l1")
 	want := thread(true, "inbox", "l1")
 	after := Move(before, "archive", "you", 5)
-	if Place(after) != "archive" || !slices.Equal(of(after), []string{"all", "archive", "l1", "unread"}) {
+	if Place(after) != "archive" || !slices.Equal(of(after), []string{"all", "archive", "l1", "unseen"}) {
 		t.Errorf("the lists are %q", of(after))
 	}
 	archive, _ := on(after)["archive"].(*types.AttributeValueMemberM)

@@ -8,7 +8,7 @@ import (
 	"slices"
 )
 
-// The labels that core's code has to name. The others are only in labels.json. Only core puts on All and Unread, which are
+// The labels that core's code has to name. The others are only in labels.json. Only core puts on All and Unseen, which are
 // worked out from a thread's row and aren't among its labels.
 const (
 	Inbox   = "inbox"
@@ -16,7 +16,7 @@ const (
 	Spam    = "spam"
 	Flagged = "flagged"
 	All     = "all"
-	Unread  = "unread"
+	Unseen  = "unseen"
 )
 
 // place is the set that a thread has exactly one label from.

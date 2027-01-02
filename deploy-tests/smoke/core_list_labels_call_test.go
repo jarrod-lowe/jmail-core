@@ -25,7 +25,7 @@ type label struct {
 	ID      string `json:"id"`
 	Name    string `json:"name"`
 	Total   int    `json:"total"`
-	Unread  int    `json:"unread"`
+	Unseen  int    `json:"unseen"`
 	Deleted string `json:"deleted"`
 }
 

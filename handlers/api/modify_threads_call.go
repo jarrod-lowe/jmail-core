@@ -95,7 +95,7 @@ func changesIn(threads []api.ThreadChange) (changes []modify.Change, wrong []api
 		is := func(name string) {
 			wrong = append(wrong, api.ErrorField{In: api.ErrorFieldInBody, Name: fmt.Sprintf("/threads/%d%s", i, name)})
 		}
-		change := modify.Change{Thread: t.Id, Read: t.Read}
+		change := modify.Change{Thread: t.Id, Seen: t.Seen}
 		change.PutOn, change.TakeOff = labelsIn(t.PutOn), labelsIn(t.TakeOff)
 		change.ClearTimer = t.ClearTimer != nil && *t.ClearTimer
 		if t.Timer != nil {
@@ -108,7 +108,7 @@ func changesIn(threads []api.ThreadChange) (changes []modify.Change, wrong []api
 				is("/clearTimer")
 			}
 		}
-		if t.Place == nil && t.Read == nil && change.PutOn == nil && change.TakeOff == nil && t.Timer == nil && !change.ClearTimer {
+		if t.Place == nil && t.Seen == nil && change.PutOn == nil && change.TakeOff == nil && t.Timer == nil && !change.ClearTimer {
 			is("") // it asks for nothing
 		}
 		if t.Place != nil {
@@ -118,7 +118,7 @@ func changesIn(threads []api.ThreadChange) (changes []modify.Change, wrong []api
 		}
 		if t.Arrived != nil {
 			change.Arrived = *t.Arrived
-		} else if t.Place != nil || t.Read != nil && *t.Read {
+		} else if t.Place != nil || t.Seen != nil && *t.Seen {
 			is("/arrived")
 		}
 		if had[t.Id] {

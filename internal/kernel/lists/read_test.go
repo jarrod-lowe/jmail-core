@@ -24,8 +24,8 @@ import (
 var newest = time.Date(2027, 1, 1, 0, 0, 0, 123e6, time.UTC)
 
 // full is a thread's row with all that a list shows, and something that it doesn't.
-func full(id string, at time.Time, unread bool, labels ...string) rows.Item {
-	row := thread(unread, labels...)
+func full(id string, at time.Time, unseen bool, labels ...string) rows.Item {
+	row := thread(unseen, labels...)
 	key := rows.ThreadKey("a1", id)
 	row[rows.PK], row[rows.SK] = key[rows.PK], key[rows.SK]
 	row["subject"], row["preview"] = rows.Text("About "+id), rows.Text("Hello")
@@ -83,7 +83,7 @@ func TestRead(t *testing.T) {
 	}}
 	rev := store(t, client, "new", row)
 
-	for list, want := range map[string]string{labels.Inbox: "new old", labels.All: "new old", labels.Unread: "new", labels.Trash: "bin", "none": ""} {
+	for list, want := range map[string]string{labels.Inbox: "new old", labels.All: "new old", labels.Unseen: "new", labels.Trash: "bin", "none": ""} {
 		page, err := Read(t.Context(), client, "main", "a1", list, "")
 		if err != nil {
 			t.Fatal(err)
@@ -97,7 +97,7 @@ func TestRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := Thread{
-		ID: "new", Rev: rev, Subject: "About new", Preview: "Hello", Unread: true, FirstAt: newest.Add(-time.Hour), LastAt: newest, Count: 2, Arrived: 2,
+		ID: "new", Rev: rev, Subject: "About new", Preview: "Hello", FirstAt: newest.Add(-time.Hour), LastAt: newest, Count: 2, Arrived: 2,
 		First: "m1", Last: "m2",
 		People: []Person{{"madeup", "someone", "Someone"}, {"madeup", "other", ""}}, SenderKind: contract.SenderBulk,
 		About: &contract.About{Key: "k", Name: "A thing", State: contract.StateGood},
@@ -345,18 +345,18 @@ func TestSum(t *testing.T) {
 	store(t, client, "b", full("b", newest.AddDate(0, -1, 0), false, labels.Inbox))
 	store(t, client, "c", full("c", newest.AddDate(-3, 0, 0), true, labels.Inbox))
 	store(t, client, "d", full("d", newest, true, labels.Trash))
-	if got, err := Sum(t.Context(), client, "main", "a1", labels.Inbox); err != nil || got != (Totals{Total: 3, Unread: 2}) {
+	if got, err := Sum(t.Context(), client, "main", "a1", labels.Inbox); err != nil || got != (Totals{Total: 3, Unseen: 2}) {
 		t.Errorf("the totals are %+v: %v", got, err)
 	}
 }
 
 func TestSumOfManyMonths(t *testing.T) {
-	month := func(total, unread string) wire { return wire{"total": wire{"N": total}, "unread": wire{"N": unread}} }
+	month := func(total, unseen string) wire { return wire{"total": wire{"N": total}, "unseen": wire{"N": unseen}} }
 	client, server := inOrder(t,
 		wire{"Items": []wire{month("2", "1")}, "LastEvaluatedKey": wire{"PK": wire{"S": "p"}, "SK": wire{"S": "2026-01"}}},
 		wire{"Items": []wire{month("3", "0"), month("0", "0")}},
 	)
-	if got, err := Sum(t.Context(), client, "main", "a1", labels.Inbox); err != nil || got != (Totals{Total: 5, Unread: 1}) {
+	if got, err := Sum(t.Context(), client, "main", "a1", labels.Inbox); err != nil || got != (Totals{Total: 5, Unseen: 1}) {
 		t.Errorf("the totals are %+v: %v", got, err)
 	}
 	if server.Requests()[1].Body["ExclusiveStartKey"] == nil {

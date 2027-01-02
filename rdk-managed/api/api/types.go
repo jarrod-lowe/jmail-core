@@ -29,7 +29,7 @@ type Account struct {
 	TimeZone string `json:"timeZone"`
 	// The hour there at which a day starts
 	DayStartsAt int64 `json:"dayStartsAt"`
-	// How many threads its lists have, each list once: `unread`, and every place but `archive`, `trash` and `spam`. There
+	// How many threads its lists have, each list once: `unseen`, and every place but `archive`, `trash` and `spam`. There
 	// may be new ones
 	Counts []ListCount `json:"counts"`
 	Totals PlaceTotals `json:"totals"`
@@ -415,8 +415,8 @@ type Label struct {
 	Name LabelText `json:"name"`
 	// How many threads it is on, less those in trash or spam
 	Total int64 `json:"total"`
-	// How many of those are unread
-	Unread int64 `json:"unread"`
+	// How many of those are unseen
+	Unseen int64 `json:"unseen"`
 	// When it was deleted, in UTC. Only the answer to a repeat of `createLabel` can have it, if the label was deleted since
 	Deleted *time.Time `json:"deleted,omitzero"`
 }
@@ -492,8 +492,8 @@ type ListCount struct {
 	List string `json:"list"`
 	// All of them
 	Total int64 `json:"total"`
-	// Those that are unread
-	Unread int64 `json:"unread"`
+	// Those that are unseen
+	Unseen int64 `json:"unseen"`
 }
 
 // ListRuleParts200CacheControl is components.headers.AskAgain.schema in the API's document.
@@ -528,20 +528,20 @@ type ListedThread struct {
 	Preview    string        `json:"preview"`
 	SenderKind SenderKind    `json:"senderKind"`
 	About      *MessageAbout `json:"about,omitzero"`
-	// Whether the thread is unread
-	Unread bool `json:"unread"`
+	// Whether the thread is seen. It is unseen if any message that came in to it is
+	Seen bool `json:"seen"`
 	// When its latest message reached us or was sent, in UTC
 	LastAt time.Time `json:"lastAt"`
 	// How many messages it has
 	Count int64 `json:"count"`
-	// Goes up by one for each message that comes in to it. To move it or mark it read, give this back, so that core knows
+	// Goes up by one for each message that comes in to it. To move it or mark it seen, give this back, so that core knows
 	// which messages the client had. Use it for nothing else
 	Arrived int64 `json:"arrived"`
 	// How many messages of each type it has, in the order of the types' names
 	Types []TypeCount `json:"types"`
 	// The ID of the place that it is in. There may be new ones
 	Place string `json:"place"`
-	// The labels that are on it, in the order of their IDs. Its place is one of them. `all` and `unread` aren't, as they
+	// The labels that are on it, in the order of their IDs. Its place is one of them. `all` and `unseen` aren't, as they
 	// are worked out
 	Labels []ThreadLabel `json:"labels"`
 	Timer  *Timer        `json:"timer,omitzero"`
@@ -567,8 +567,8 @@ type Message struct {
 	ParticipantCount int64 `json:"participantCount"`
 	// The account's addresses that it was for. No more than the first 100
 	DeliveredTo []string `json:"deliveredTo"`
-	// Whether it is read
-	Read bool `json:"read"`
+	// Whether it is seen. What the account sent always is
+	Seen bool `json:"seen"`
 	// Whether its type can vouch for who it says it is from
 	SenderVerified MessageSenderVerified `json:"senderVerified"`
 	SenderKind     SenderKind            `json:"senderKind"`
@@ -740,8 +740,8 @@ type MessagesChange struct {
 	Thread string `json:"thread"`
 	// The messages to mark, by ID, each once
 	Messages []string `json:"messages"`
-	// Whether to mark them read or unread
-	Read bool `json:"read"`
+	// Whether to mark them seen or unseen
+	Seen bool `json:"seen"`
 }
 
 // ModifiedMessages is components.schemas.ModifiedMessages in the API's document.
@@ -1322,8 +1322,8 @@ type SearchFilters struct {
 	Places []string `json:"places,omitzero"`
 	// The account's own labels, all of which the thread has
 	Labels []LabelId `json:"labels,omitzero"`
-	// Always true: the thread is unread
-	Unread *bool `json:"unread,omitzero"`
+	// Always true: the thread is unseen
+	Unseen *bool `json:"unseen,omitzero"`
 	// Always true: the thread has the label `flagged`
 	Flagged *bool `json:"flagged,omitzero"`
 }
@@ -1376,7 +1376,7 @@ type SearchResults struct {
 	// `incomplete`
 	CompleteBackTo *time.Time `json:"completeBackTo,omitzero"`
 	// Always true: some threads that fit may be missing. Over 500 messages, fewer if they are long, or very many threads, fit
-	// the `places`, `labels`, `unread` and `flagged`, so threads that don't were left out of what was found. Narrower
+	// the `places`, `labels`, `unseen` and `flagged`, so threads that don't were left out of what was found. Narrower
 	// filters or times help
 	Incomplete *bool `json:"incomplete,omitzero"`
 	// Whether the best 50 messages are in the order that a second model gave them. If it is false, that model was slow or
@@ -1419,19 +1419,19 @@ type Startup struct {
 
 // ThreadChange is components.schemas.ThreadChange in the API's document.
 //
-// A change to one thread. It has at least one of `place`, `read`, `putOn`, `takeOff`, `timer`, and `clearTimer` that is true
+// A change to one thread. It has at least one of `place`, `seen`, `putOn`, `takeOff`, `timer`, and `clearTimer` that is true
 type ThreadChange struct {
 	// The thread to change
 	Id string `json:"id"`
 	// The ID of the place to move it to: `inbox`, `now`, `listen`, `desk`, `think`, `day`, `archive`, `trash` or `spam`.
 	// Startup says which there are. `day` needs a `timer` too
 	Place *string `json:"place,omitzero"`
-	// Whether to mark it read or unread
-	Read *bool `json:"read,omitzero"`
-	// The `arrived` of the thread as the client has it. Moving it needs this, and so does marking it read. Otherwise it
+	// Whether to mark it seen or unseen
+	Seen *bool `json:"seen,omitzero"`
+	// The `arrived` of the thread as the client has it. Moving it needs this, and so does marking it seen. Otherwise it
 	// counts for nothing. If more has come in since, a move is made as though that came just after it. So the thread may
 	// be somewhere else than was asked for: look at its `place` in the answer. But it doesn't move to `trash` or `spam`,
-	// or if more than 100 messages came in. Marking read marks only the messages that the client had
+	// or if more than 100 messages came in. Marking seen marks only the messages that the client had
 	Arrived *int64 `json:"arrived,omitzero"`
 	// The labels to put on it, each once: the IDs of the account's own, or `flagged`. None can be a deleted one, a place,
 	// or one that is in `takeOff` too
@@ -1502,8 +1502,8 @@ type TimerValues map[string]json.RawMessage
 type Totals struct {
 	// As in ListCount
 	Total int64 `json:"total"`
-	// The unread ones of those
-	Unread int64 `json:"unread"`
+	// The unseen ones of those
+	Unseen int64 `json:"unseen"`
 }
 
 // TypeCount is components.schemas.TypeCount in the API's document.

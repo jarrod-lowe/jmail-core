@@ -32,8 +32,8 @@ func markMessages(t *testing.T, caller limits.Limits, account, key, body string)
 	return reply
 }
 
-func marksOf(thread string, read bool, messages ...string) string {
-	return fmt.Sprintf(`{"thread":%q,"messages":["%s"],"read":%t}`, thread, strings.Join(messages, `","`), read)
+func marksOf(thread string, seen bool, messages ...string) string {
+	return fmt.Sprintf(`{"thread":%q,"messages":["%s"],"seen":%t}`, thread, strings.Join(messages, `","`), seen)
 }
 
 // twoMessages stores two messages in one thread, and gives that and them, the older first.
@@ -52,9 +52,9 @@ func twoMessages(t *testing.T, w *threadstest.World) (thread string, messages []
 func TestModifyMessages(t *testing.T) {
 	w := threadstest.New(t, "a1")
 	id, messages := twoMessages(t, w)
-	mark := func(key string, read bool, messages ...string) calls.ListedThread {
+	mark := func(key string, seen bool, messages ...string) calls.ListedThread {
 		t.Helper()
-		reply := markMessages(t, newReader(t, w), "a1", key, marksOf(id, read, messages...))
+		reply := markMessages(t, newReader(t, w), "a1", key, marksOf(id, seen, messages...))
 		if reply.Status != http.StatusOK || reply.CacheControl != "no-store" {
 			t.Fatalf("the reply is %d %s, with the cache control %q", reply.Status, reply.Body, reply.CacheControl)
 		}
@@ -64,28 +64,28 @@ func TestModifyMessages(t *testing.T) {
 		}
 		return got.Thread
 	}
-	unread := func(what string, want ...bool) {
+	unseen := func(what string, want ...bool) {
 		t.Helper()
 		now := threadOf(t, w, id, "")
-		got := []bool{now.Thread.Unread}
+		got := []bool{!now.Thread.Seen}
 		for _, m := range slices.Backward(now.Messages) {
-			got = append(got, !m.Read)
+			got = append(got, !m.Seen)
 		}
 		if !slices.Equal(got, want) {
-			t.Errorf("%s: whether the thread and each message are unread is %v, not %v", what, got, want)
+			t.Errorf("%s: whether the thread and each message are unseen is %v, not %v", what, got, want)
 		}
 	}
 	mark("k1", true, messages...)
-	unread("all read", false, false, false)
-	if got := mark("k2", false, messages[0]); !got.Unread || got.Id != id || got.Rev != threadOf(t, w, id, "").Thread.Rev {
+	unseen("all seen", false, false, false)
+	if got := mark("k2", false, messages[0]); got.Seen || got.Id != id || got.Rev != threadOf(t, w, id, "").Thread.Rev {
 		t.Errorf("the thread is %+v", got)
 	}
-	unread("the older one unread", true, true, false)
+	unseen("the older one unseen", true, true, false)
 	mark("k3", true, messages[0])
-	if got := mark("k2", false, messages[0]); got.Unread {
+	if got := mark("k2", false, messages[0]); !got.Seen {
 		t.Error("a repeat changed the thread")
 	}
-	unread("after a repeat", false, false, false)
+	unseen("after a repeat", false, false, false)
 	reply := markMessages(t, newReader(t, w), "a1", "k2", marksOf(id, false, messages...))
 	if reply.Status != http.StatusConflict || reply.Body != `{"error":{"fields":[{"in":"header","name":"Idempotency-Key"}],"kind":"conflict"}}` {
 		t.Errorf("the key with another request: the reply is %d %s", reply.Status, reply.Body)
@@ -98,7 +98,7 @@ func TestModifyMessagesTellsTheListeners(t *testing.T) {
 	h, heard := newHandler(t), &committest.Heard{}
 	h.listeners = func(aws.Config) commit.Listeners { return heard }
 	request := calls.ModifyMessagesRequest{Caller: asSubject().Caller, Acct: "a1", IdempotencyKey: "k1"}
-	request.Body = calls.MessagesChange{Thread: id, Messages: messages, Read: true}
+	request.Body = calls.MessagesChange{Thread: id, Messages: messages, Seen: true}
 	if reply, err := h.ModifyMessages(t.Context(), request, newReader(t, w)); err != nil {
 		t.Fatalf("the reply is %#v, with the error %v", reply, err)
 	}
@@ -129,12 +129,12 @@ func TestModifyMessagesRefusesWhatIsWrong(t *testing.T) {
 		"no key":                      {"", good, 400, `{"in":"header","name":"Idempotency-Key"}`},
 		"a message twice":             {"k", marksOf(id, true, messages[0], messages[1], messages[0], messages[0]), 400, wrong("/messages/2", "/messages/3")},
 		"one of the account's own":    {"k", marksOf(own.ThreadID, false, own.MessageID), 400, wrong("/messages/0")},
-		"no messages":                 {"k", `{"thread":"` + id + `","messages":[],"read":true}`, 400, `/messages`},
+		"no messages":                 {"k", `{"thread":"` + id + `","messages":[],"seen":true}`, 400, `/messages`},
 		"101 messages":                {"k", marksOf(id, true, ids...), 400, `/messages`},
 		"100 that aren't there":       {"k", marksOf(id, true, ids[:100]...), 404, notFound},
-		"not said how":                {"k", `{"thread":"` + id + `","messages":["` + messages[0] + `"]}`, 400, `/read`},
-		"no thread":                   {"k", `{"messages":["` + messages[0] + `"],"read":true}`, 400, `/thread`},
-		"no such field":               {"k", strings.Replace(good, `"read"`, `"done":true,"read"`, 1), 400, `invalidRequest`},
+		"not said how":                {"k", `{"thread":"` + id + `","messages":["` + messages[0] + `"]}`, 400, `/seen`},
+		"no thread":                   {"k", `{"messages":["` + messages[0] + `"],"seen":true}`, 400, `/thread`},
+		"no such field":               {"k", strings.Replace(good, `"seen"`, `"done":true,"seen"`, 1), 400, `invalidRequest`},
 		"a thread that isn't there":   {"k", marksOf(madeUpThread, true, messages...), 404, notFound},
 		"a message that isn't there":  {"k", marksOf(id, true, messages[0], madeUpThread), 404, notFound},
 		"a message of another thread": {"k", marksOf(id, true, messages[0], own.MessageID), 404, notFound},
@@ -151,8 +151,8 @@ func TestModifyMessagesRefusesWhatIsWrong(t *testing.T) {
 		t.Errorf("a login that is nobody's: the reply is %d %s", reply.Status, reply.Body)
 	}
 	for _, m := range threadOf(t, w, id, "").Messages {
-		if m.Read {
-			t.Error("a message is read")
+		if m.Seen {
+			t.Error("a message is seen")
 		}
 	}
 }

@@ -34,7 +34,7 @@ type Thread struct {
 	People           []Person
 	SenderKind       contract.SenderKind // of its newest message that came in, and so is About
 	About            *contract.About
-	Unread           bool
+	Seen             bool
 	FirstAt, LastAt  time.Time // of its first message and its last. No FirstAt if its row doesn't say
 	First, Last      string    // the IDs of those, or none if its row doesn't say
 	Count            int64
@@ -56,7 +56,7 @@ type Label struct {
 type Person struct{ Kind, Value, Name string }
 
 // Shown are the parts of a thread's row that Show needs.
-var Shown = []string{rows.PK, rows.Rev, "subject", "preview", "people", NewestIn, "unread", first, last, "lastAt", "count", "types", arrived, Labels, timer}
+var Shown = []string{rows.PK, rows.Rev, "subject", "preview", "people", NewestIn, "seen", first, last, "lastAt", "count", "types", arrived, Labels, timer}
 
 // first and last are, in a thread's row, the positions of its first message and its last.
 const (
@@ -171,7 +171,7 @@ func Show(account string, row rows.Item) (Thread, error) {
 	thread := Thread{
 		ID:  strings.TrimPrefix(text(row[rows.PK]), rows.ThreadPartition(account, "")),
 		Rev: text(row[rows.Rev]), Subject: text(row["subject"]), Preview: text(row["preview"]),
-		Unread: unread(row) == 1, LastAt: at.UTC(), Count: number(row["count"]), Place: Place(row), Arrived: Arrived(row), Types: map[string]int64{},
+		Seen: unseen(row) == 0, LastAt: at.UTC(), Count: number(row["count"]), Place: Place(row), Arrived: Arrived(row), Types: map[string]int64{},
 		Timer: TimerOf(row),
 	}
 	if at, id, ok := strings.Cut(text(row[first]), "#"); ok {
@@ -221,7 +221,7 @@ func Arrived(thread rows.Item) int64 {
 }
 
 // Totals are how many threads a list has.
-type Totals struct{ Total, Unread int64 }
+type Totals struct{ Total, Unseen int64 }
 
 // Sum adds up all the months of a list.
 func Sum(ctx context.Context, client *dynamodb.Client, table, account, list string) (Totals, error) {
@@ -239,7 +239,7 @@ func Sum(ctx context.Context, client *dynamodb.Client, table, account, list stri
 		}
 		for _, month := range page.Items {
 			totals.Total += number(month["total"])
-			totals.Unread += number(month["unread"])
+			totals.Unseen += number(month["unseen"])
 		}
 	}
 	return totals, nil
