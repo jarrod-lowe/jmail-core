@@ -88,6 +88,19 @@ func TestPutManifest(t *testing.T) {
 			func(m *contract.Manifest) { withScan(m); delete(m.Words["en"], contract.PhraseVariable("scan")) }, nil,
 			http.StatusBadRequest, invalid("/words/en/variable.scan"), old,
 		},
+		"a form": {withForm, nil, http.StatusNoContent, "", changed},
+		"a field that there isn't": {
+			func(m *contract.Manifest) { withForm(m); m.Compose.Fields[0].Field = "colour" }, nil,
+			http.StatusBadRequest, `{"error":{"kind":"invalidRequest","fields":[{"in":"body","name":"/compose/fields/0/field"}]}}`, old,
+		},
+		"a form that sends to nobody": {
+			func(m *contract.Manifest) { withForm(m); m.Compose.Fields = m.Compose.Fields[1:] }, nil,
+			http.StatusBadRequest, invalid("/compose/fields"), old,
+		},
+		"a private type that sends": {
+			func(m *contract.Manifest) { withForm(m); m.Audience = contract.AudienceAccount }, nil,
+			http.StatusBadRequest, invalid("/compose/finish"), old,
+		},
 		"a phrase without its placeholder": {
 			func(m *contract.Manifest) { m.Words["en"][contract.PhraseCount] = "Some" }, nil,
 			http.StatusBadRequest, invalid("/words/en/count"), old,
@@ -113,6 +126,13 @@ func TestPutManifest(t *testing.T) {
 			}
 		})
 	}
+}
+
+// withForm gives the manifest the form of another made-up type, and another icon to tell it by.
+func withForm(m *contract.Manifest) {
+	name := m.Type
+	*m = madeuptype.Manifest(madeuptype.Sample)
+	m.Type, m.Icon = name, contract.IconEnvelope
 }
 
 // withScan gives the manifest a choice, and another icon to tell it by.
@@ -179,5 +199,6 @@ func TestTheDocumentHasTheContractsManifest(t *testing.T) {
 		words := without(t, want, "words", "propertyNames", "properties", "required")
 		phrases := without(t, map[string]any{"properties": words}, "additionalProperties", "propertyNames", "properties")
 		words["additionalProperties"] = phrases
+		without(t, without(t, want, "compose"), "addressFormats", "propertyNames")
 	})
 }
