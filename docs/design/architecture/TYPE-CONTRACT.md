@@ -80,8 +80,8 @@ before core drops a [variable](#variables) that it doesn't know.)
 }
 ```
 
-**That is all that a manifest can have now.** Only `addressKinds`, `detailSchema` and [`variables`](#variables) may be left out:
-`addressKinds` for a type with no addresses. **Unknown fields are refused, at every level,** and so are unknown phrases, or a misspelt one
+**That is all that a manifest can have now.** Only `addressKinds`, `detailSchema`, [`variables`](#variables) and
+[`compose`](#a-form-to-create-one), which the example hasn't got, may be left out: `addressKinds` for a type with no addresses. **Unknown fields are refused, at every level,** and so are unknown phrases, or a misspelt one
 would pass. So core must know a new field before any type sends it.
 
 **The request is the manifest, and the answer is 204 with no body.** If core refuses it, the answer names the place:
@@ -95,19 +95,15 @@ would pass. So core must know a new field before any type sends it.
 
 These are still only the design. Each is added to `contract` with the step that needs it, so a manifest that has one
 now is refused. For email they are as below. `sends` and `untilDone`, in the table after it, are for other types.
+**[`compose`](#a-form-to-create-one) is here now** (11.8). It supersedes the one that was in this example, with `subject`, `html`,
+`roles` and `maxBytes`.
 
 ```json
 {
-  "compose": {
-    "finish": "send",
-    "subject": true, "html": true, "roles": ["to", "cc", "bcc"], "maxBytes": 40000000
-  },
   "actions": ["send"],
   "settings": false,
   "words": {
     "en": {
-      "create": "Write an email",
-      "finish": "Send email",
       "replyTo": "Reply by email to {name}",
       "replyAll": "{count, plural, one {Reply by email to # person} other {Reply by email to # people}}"
     }
@@ -128,8 +124,8 @@ knows.
 | `icon` | The name of a picture, from a list in `contract`: `envelope` or `message` for now | Nothing |
 | `tone` | What the message means, from a list in `contract`: `plain` or `private` for now | `plain` |
 | `audience` | Who can ever see it: `participants`, or `account` for [private types](#private-types) | `account` |
-| `compose` (later) | That a user can create one, and what the form needs. Absent for a type that can't, such as RSS, and for email until 0.3 | – |
-| `compose.finish` (later) | `send`: the type carries out a `send` action. `save`: [core stores it](#types-that-only-save) | That client can't create one |
+| `compose` | That a user can create one, and [what the form has](#a-form-to-create-one). Absent for a type that can't, such as RSS, and for email until 0.3 | – |
+| `compose.finish` | `send`: the type carries out a `send` action. `save`: [core stores it](#types-that-only-save) | That client can't create one |
 | `sends` (later) | `true` if saving one leads to something being sent. A [rule can't add one](RULES.md#later-sending). Absent means `true`, unless the type is private and saves | – |
 | `untilDone` (later) | `true` if a message is [on its thread's row until it is done](ORGANISING.md#messages-to-be-done). Only for a private type that saves | An ordinary message |
 
@@ -141,8 +137,65 @@ knows.
 - **Core refuses a value it doesn't know,** as a bad manifest. The last column is for an old client
   meeting a newer list.
 - **What an account can do** is separate, as it differs between accounts: one with no email address
-  can't send email. Startup will give that [for each account](PROTOCOL.md#message-types), once there is `compose`.
+  can't send email. Startup gives that [for each account](PROTOCOL.md#message-types).
 - At most 256 KB, nearly all of it for `words`.
+
+### A form to create one
+
+Settled with the owner on 2027-01-02, and built in 11.8. **A type with `compose` can be created by a user, and a client makes
+the form from that and the words alone.** For email it would be:
+
+```json
+{
+  "compose": {
+    "finish": "send",
+    "attachments": true,
+    "fields": [
+      { "field": "to", "kind": "addresses", "required": true, "maxItems": 50, "addressKinds": ["email"] },
+      { "field": "cc", "kind": "addresses", "maxItems": 50, "addressKinds": ["email"] },
+      { "field": "bcc", "kind": "addresses", "maxItems": 50, "addressKinds": ["email"] },
+      { "field": "subject", "kind": "line", "maxLength": 1000 },
+      { "field": "text", "kind": "text", "formats": ["text/plain", "text/html"] }
+    ],
+    "addressFormats": { "email": "email" }
+  }
+}
+```
+
+- **`field` is what it means to core, and `kind` is what a client shows.** So a client can show a field that it has never heard
+  of. Each field has one kind that fits:
+
+| `kind` | Is | Fields | Its own settings |
+| --- | --- | --- | --- |
+| `line` | One line | `subject` | `maxLength` |
+| `text` | A longer text | `text` | `maxLength`, `formats` |
+| `addresses` | A list of addresses. With a `maxItems` of 1, it is one | `to`, `cc`, `bcc` | `maxItems`, `addressKinds` |
+
+- **It is a short list of fields that core knows, and not a JSON Schema for each type.** Core stores what is saved without the type's
+  code, so it has to know which field is the subject. A schema says only what is valid. The limits have JSON Schema's names.
+- **`text` is always there,** and always takes `text/plain`, so that the simplest client can write any type. `formats` are
+  media types, the one that the type likes best first. So far there is only `text/html` besides.
+- **A type that saves can't take `text/html` yet.** HTML has to be made safe before it is stored, and core can't do that.
+- **`addressFormats` says what each kind of address looks like:** a [format of JSON
+  Schema](https://json-schema.org/draft/2020-12/json-schema-validation#section-7.3), such as `email`, `idn-email` or `uri`. A client
+  that doesn't know one takes any text, and the type has the last word when it sends. Every kind in the fields has one.
+- **A client sends addresses, and never a contact.** A contact can have several, or a whole domain. So a later change to a
+  contact never changes who a draft goes to.
+- **A limit that is left out is core's:** 1,000 characters for a line, 50,000 for a text, and 1,000 addresses. So much text
+  always fits in `content.json`, which has it up to three times. In HTML, it is the source that is counted.
+- **`attachments` is a yes or no,** and left out means no. Uploading comes in 12.3, and so does a limit on their size.
+
+**Registration fails** if the type is [private](#private-types) and sends, if it sends and has no `to`, if it saves and has
+`to`, `cc` or `bcc`, or if a field or a format is there twice.
+
+**Its phrases have no placeholders.** `en` needs the first three, and a type with no `compose` can't have any:
+
+| Phrase | Is |
+| --- | --- |
+| `create` | What starts one, such as "Write an email" |
+| `finish` | What saves or sends it, such as "Send email" |
+| `addressKind.<kind>` | The name of each kind of address in the fields, such as "Email address" |
+| `field.<field>` | The type's own name for a field, such as "What needs doing?" for the text of a next step. If there is none, a client uses [core's](PROTOCOL.md#languages) |
 
 ### Variables
 
@@ -197,7 +250,7 @@ with the service it belongs to, and no two repos have to change together.
 - **`words` is keyed by language tag** (BCP 47, such as `en`, `mi` or `pt-BR`): a language, and maybe a script and a
   region. Only the canonical form is taken, so `en-us` is refused, as `en-US` would be the same language twice.
 - **`en` is required and must be complete,** or registration fails. Any other language may leave phrases out. A type's
-  phrases are `name`, `count` and those of [its variables](#variables). The fields that come later add more.
+  phrases are `name`, `count`, and those of [its variables](#variables) and [its form](#a-form-to-create-one). The fields that come later add more.
 - **Core fills the gaps, phrase by phrase:** the language asked for, then the same without its region, then
   `en`. So `zh-Hant-TW` falls back to `zh-Hant`, but not to `zh`, which may be another script. Services will gain languages
   at different times, so a screen may be mixed for a while.
@@ -218,7 +271,7 @@ this, and doesn't rely on the client:**
 
 - The audience is stored on each message when it is committed. A later manifest can't make old ones
   public, and core refuses a manifest that changes a registered type's `audience`.
-- Registration fails if a private type has `actions`, or a `finish` of `send`.
+- Registration fails if a private type has a `finish` of `send`. Once there are `actions`, it can't have those either.
 - Core refuses a draft that replies to, quotes or forwards a private message, or that takes a file from
   one. The draft must name its sources.
 - No event about a private message goes to another type.
