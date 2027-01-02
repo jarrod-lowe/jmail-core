@@ -45,7 +45,8 @@ what. **Designed** means another page says how. **Proposed** means it was missin
 | Show pictures without downloading the originals | Small copies | [Proposed](#small-pictures) | 10 |
 | Unsubscribe | An action | [Proposed](#unsubscribing) | 12 |
 | Add a note | `POST /messages` | Built (11.1) | 11 |
-| Correct or delete a note, and undo saving one | `PATCH /messages/{id}`, `messages:delete` | [Proposed](#changing-and-deleting-a-note) | 11 |
+| Correct a note | `PATCH /messages/{id}` | [Built](#changing-and-deleting-a-note) (11.2) | 11 |
+| Delete a note, and undo saving one | Move its thread to `trash`, if it is alone there. Otherwise [it stays](#changing-and-deleting-a-note) | Built | 5 |
 | **Labels and rules** | | | |
 | Put on, take off, make and rename labels | `/labels`, `threads:modify` | Built (5.5). `flagged` is one that every account has | 5 |
 | Undo deleting a label | `labels:restore` | [Built](#undoing-a-deleted-label) (5.5, and 6.14 for rules) | 5, 10 |
@@ -122,14 +123,18 @@ thread gives the question itself, such as "Reply with a day that suits".
 
 The same for any private message, such as a next step. Only for messages of a [type that only
 saves](TYPE-CONTRACT.md#types-that-only-save), written by you or [by your rule](RULES.md#adding-a-message). Changing a rule's makes it yours. Mail that arrived
-is never changed, and is deleted by the thread.
+is never changed.
 
-- **`PATCH /messages/{id}`** replaces its content, as a new version, and sets `editedAt`. It carries the `rev` it
-  started from, so two devices can't overwrite each other: the second gets `conflict`.
-- **`POST /messages:delete`** hides it at once, and `jobs` erases it after 30 days. `POST /messages:restore`
-  brings it back before then. Undoing a save is a delete.
-- Deleting the only message in a thread puts the thread in `trash` instead. One whose [rules haven't run
-  yet](RULES.md#after-you-save-or-send) is just hidden.
+- **`PATCH /messages/{id}`** (11.2) replaces what it says, and sets `editedAt`. It carries the `version` of the content that it
+  started from, so two devices can't overwrite each other: the second gets a 409 that names `/version`. That it carried a `rev`
+  is **superseded**, as the version is the same after changes that don't touch the text, such as marking it seen.
+- **Nothing else of it changes:** it keeps its time, its thread and its place, and the thread stays as seen as it was. If it is
+  changed to what it says already, nothing changes, and there is no `editedAt`.
+- **`canChange`** on a message says whether it can be changed.
+- **The old wording's file stays** until the message is erased. Nothing shows it, and search finds only the new one.
+- **A single message can't be removed** (the owner, 2027-01-02). You move its thread to `trash`, and only rules delete for good.
+  So you can undo saving a note if it is alone in its thread, and otherwise only change what it says. This **supersedes**
+  `POST /messages:delete`, which hid a message and had it erased after 30 days, and `POST /messages:restore`.
 
 ### Undoing a deleted label
 

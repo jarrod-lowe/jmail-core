@@ -88,7 +88,7 @@ compare totals. Core's tests after a deployment write them, and store the one me
 | `VEC` | `<yyyy-mm-dd>` | How many `vectors` the messages of that day have in the search index, for [search windows](../SEARCH-DESIGN.md#4-date-windows-for-broad-filters). The day is that of `sortAt`, in UTC. The commit that adds a message adds its own to it. Messages from before 6.4 aren't counted until 6.5 |
 | `WAITING` | `<msg>` | A message in no thread yet: a draft, or one of yours whose [rules are still to run](RULES.md#after-you-save-or-send), with the thread it asks for and its `rev`. Few, so one query finds a thread's, and sync compares them all. Removed by the commit that gives it a thread |
 | `ACTION` | `<id>` | State of a requested action |
-| `IDEM` | `<key>` | A client's request that changed something, by its `Idempotency-Key`: a hash of what it asked for, and the `label` or `contact` that it made, if it did. For `threads:modify`, `conflicts` and `tooManyLabels` have the threads it refused, and `done` how many of its changes are saved while some are left. Kept 24 hours |
+| `IDEM` | `<key>` | A client's request that changed something, by its `Idempotency-Key`: a hash of what it asked for, and the `label`, the `contact`, or the `version` of a message's content that it made, if it did. For `threads:modify`, `conflicts` and `tooManyLabels` have the threads it refused, and `done` how many of its changes are saved while some are left. Kept 24 hours |
 | `PREP` | `<msg>` | Uploads promised for a message: when, and each file's ID, role, size, hash, media type and charset, which the commit reads. Each try gives it a new `rev`, so a commit notices if the list has changed. One row however many tries, with what the last one promised, removed by the commit. After 21 days, past the longest queue wait, a sweep deletes the files **only if the message row doesn't exist** |
 | `PURGE` | `<due>#<thread or msg>` | A [deletion](#deleting-for-good) under way: `waiting`, or `erasing` |
 | `AI` | `<yyyy-mm>` | Tokens and cost, for the alarm |
@@ -99,8 +99,8 @@ compare totals. Core's tests after a deployment write them, and store the one me
 | --- | --- | --- |
 | `T#<thread>` | `META` | Subject, people shown, preview, summary with [which summariser made it](RULES.md#summaries), its language and which messages it was made from, [labels](ORGANISING.md#labels), its place among them, each with who put it on and when; its [timer](RULES.md#timers), with `at`, `by` and `values` (6.20); its [tags](RULES.md#tags), up to 50; `takenOff`, a list of the [labels](ORGANISING.md#labels) taken off by hand, which no rule puts back; [`open`](ORGANISING.md#messages-to-be-done), and the last message [each rule added](RULES.md#adding-a-message); `newestIn`, with the `senderKind` and `about` of [its newest incoming message](ORGANISING.md#who-sent-it-and-what-its-about) by time, and that one's position, `last`; [`onlyFrom`](#trash-spam-and-new-mail), `seen` and [`unseenNumbers`](#read-state), `lastAt`, `count`, [`arrived`](#read-state), `types` (how many of each), `purging`, `contentRev`, `rev` |
 | `T#<thread>` | `M#<sortAt>#<msg>` | Membership, with the message's [number](#read-state), `arrived`, if it came in. The time has 15 digits here |
-| `M#<msg>` | `META` | Envelope fields, `variables` among them, and `senderKind` and `about` as [a rule set them](RULES.md#setting-a-field-of-the-message) if one did, `modules`, [what modules gave](MODULES.md#keeping-results) with the questions and answers (up to 40 KB; so far up to 4 KB, and no questions), the type's `audience` and `untilDone` when committed, whether [its rules are still to run](RULES.md#after-you-save-or-send), its number, `arrived`, if it came in, thread, for one of yours [`wantedThread` and `answers`](CLIENT-NEEDS.md#which-thread-a-message-of-yours-goes-in), and while it is leaving [what the rules chose when you pressed Send](RULES.md#before-a-message-goes), file list, content in use, how many `vectors` it has (none if it is from before 6.4), the last 20 `deliveryId`s, [what the rules decided](RULES.md#actions) and which rule for each, [`done`](ORGANISING.md#messages-to-be-done) with who (you or a rule's ID) and when, the rule that wrote it if one did, for a private message how many times it has been saved, `rev` |
-| `M#<msg>` | `INDEX` | [That the message is in the search index](../SEARCH-DESIGN.md#what-enrich-does): `index`, the version of it, `indexMadeAt`, `at` and `vectors`, how many it has. Times are in milliseconds. Only `enrich` writes it |
+| `M#<msg>` | `META` | Envelope fields, `variables` among them, and `senderKind` and `about` as [a rule set them](RULES.md#setting-a-field-of-the-message) if one did, `modules`, [what modules gave](MODULES.md#keeping-results) with the questions and answers (up to 40 KB; so far up to 4 KB, and no questions), the type's `audience` and `untilDone` when committed, whether [its rules are still to run](RULES.md#after-you-save-or-send), its number, `arrived`, if it came in, thread, for one of yours [`wantedThread` and `answers`](CLIENT-NEEDS.md#which-thread-a-message-of-yours-goes-in), and while it is leaving [what the rules chose when you pressed Send](RULES.md#before-a-message-goes), file list, content in use, how many `vectors` it has, or had when it had the most (none if it is from before 6.4), the last 20 `deliveryId`s, [what the rules decided](RULES.md#actions) and which rule for each, [`done`](ORGANISING.md#messages-to-be-done) with who (you or a rule's ID) and when, the rule that wrote it if one did, for a private message how many times it has been saved, `saves`, and if it was changed, `editedAt` and `editedBy`, the ID of the user, `rev` |
+| `M#<msg>` | `INDEX` | [That the message is in the search index](../SEARCH-DESIGN.md#what-enrich-does): `index`, the version of it, `indexMadeAt`, `at`, `vectors`, how many it has, and `content`, which version of what it says (11.2). Times are in milliseconds. Only `enrich` writes it |
 | `L#<list>` | `<lastAt>#<thread>` | List row, with the thread's `rev`. The time has 15 digits here too. One for each of the thread's labels. Called a label row below |
 | `K#<type>#<hash>` | `META` | Thread key → `thread`, the `message` that pointed it there, and `reserved` if it is the key of another, not yet seen. A weak key has `threads`, up to 10 of these, newest first, with the time of the message (`at`). The hash is the SHA-256 of `strong:` or `weak:` and the key, in hex, so neither is taken for the other |
 | `TAG#<key>#<hash of value>` | `META` | A [tag](RULES.md#tags) → its one thread, the value, when, and which rule |
@@ -553,7 +553,8 @@ locked](#a-locked-file-goes-later).
 
 Vector counts are written before vectors and removed after them: a count that is too high
 is harmless, and one too low hides results. Replacing a message's content follows that order too: raise the count if
-there are more vectors than before, write the new ones, delete the leftovers, lower the count if there are fewer. The
+there are more vectors than before, write the new ones, delete the leftovers. The count stays if there are fewer (11.2): that it
+is lowered is **superseded**, as the leftovers go after the commit. The
 [keys](../SEARCH-DESIGN.md) are the same each time (`<message>#0` and on), so a new vector overwrites the old one, and
 **only chunk numbers the new version doesn't have are deleted**.
 
@@ -638,16 +639,17 @@ operator's own login and not as a Lambda.
   | --- | --- | --- |
   | A message that arrives | By `ingest`, before the commit, with [what plugins gave](MODULES.md#keeping-results) | Nothing is accepted and then lost |
   | A message you send | After the commit that gives it a thread and hands it over to be sent | It says where the rules put it |
-  | A private message, such as a note, from you or [a rule](RULES.md#adding-a-message) | After each commit that adds, changes, finishes, deletes or restores it, and before the caller is answered | It says only what was really committed. A rule may decide differently when a commit starts again |
+  | A private message, such as a note, from you or [a rule](RULES.md#adding-a-message) | After each commit that adds, changes or finishes it, and before the caller is answered | It says only what was really committed. A rule may decide differently when a commit starts again |
 
   A private message's envelope holds the whole of it as it now is, with its thread, the message that caused it, the
-  rule that wrote it, whether it is done, by whom and when, whether it is deleted, and its save number. Each save
+  rule that wrote it, whether it is done, by whom and when, and its save number. Each save
   is a new file, and the highest number wins. If the function dies before writing one, the repeated call writes it, and the daily sweep checks for
   any still missing.
 
-  **So far** (11.1) there is only its first save: `thread`, `wantedThread`, `writtenBy`, the ID of the user, and `save`, which is
-  1, beside the envelope. The message's row has the last three too, the number as `saves`, and the hash of the `request` that
-  made it. So a repeat is known for good, and not only for 24 hours.
+  **So far** (11.1 and 11.2) it has `thread`, `wantedThread`, `writtenBy`, the ID of the user, and `save`, its number, beside the
+  envelope, and from the second save `editedAt` and `editedBy`. The message's row has all but the thread too, the number as
+  `saves`, and the hash of the `request` that made it. So a repeat of that is known for good, and not only for 24 hours. A
+  message has no "deleted" there, as [a single one can't be removed](CLIENT-NEEDS.md#changing-and-deleting-a-note).
 - **After a restore, and before anyone can log in, a repair job:**
   1. runs every marked purge again, as restored rows would bring that mail back. Each purge's marker (IDs and counts
      only) stays in `purges/` for 90 days
@@ -661,7 +663,7 @@ operator's own login and not as a Lambda.
      its own. A message you sent is put back in the same way, and never sent again. One of yours that had no thread
      yet has [its rules](RULES.md#after-you-save-or-send) run, with the limits in step 2.
 - **So a rule made, changed or deleted since the restore point makes no difference to what it had already added.** Its
-  words, your changes to them, and whether it is done or deleted all come back.
+  words, your changes to them, and whether it is done all come back.
 - Clients need nothing special: comparing puts them right. Changes to labels, places, rules and read state made since
   the restore point are lost. **So the rules come back as they were at that moment:** their steps, order, `enabled`,
   and which versions of the starting rules they are from. One you deleted since is back, and mail that a lost rule put in a

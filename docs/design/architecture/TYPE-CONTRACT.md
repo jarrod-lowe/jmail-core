@@ -558,7 +558,8 @@ that yet for another repo's queue,** so only core's own queues get events so far
 **One event for each thing that happened, by name** (the owner, 2027-01-01). On the bus a name has dashes, as in
 `message-stored`. A consumer asks for the names it wants. This **supersedes** one bus event for each commit, whatever was in it.
 
-**So far there is only `message-stored`** (6.1). The others below are added when something needs them. Its body:
+**So far there are `message-stored`** (6.1) **and `message-changed`** (11.2), which have the same body. The others below are added
+when something needs them:
 
 ```json
 { "account": "…", "commit": "…", "correlationId": "…",
@@ -574,7 +575,7 @@ that yet for another repo's queue,** so only core's own queues get events so far
 | --- | --- |
 | `account.created`, `account.deleted` | A type that keeps account data |
 | `type.settingsChanged` | RSS, to update its schedules |
-| `message.stored`, `message.contentChanged` | Core's indexing. `message.stored` is sent once a message is in a thread |
+| `message.stored`, `message.changed` | Core's indexing. `message.stored` is sent once a message is in a thread, and `message.changed` when a person [changed what it says](CLIENT-NEEDS.md#changing-and-deleting-a-note). That one was to be `message.contentChanged`, which is **superseded** |
 | `thread.contentChanged` | Core's summaries. Sent whenever [`contentRev`](DATA-MODEL.md#commits) changes. **Not** sent for labels, read state or a new summary |
 | `action.requested` | The type that owns the action, such as `send`. The message is in its thread by then |
 | `thread.purging` | Core's `jobs` |
