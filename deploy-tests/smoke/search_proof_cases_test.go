@@ -2,10 +2,19 @@ package smoke_test
 
 import (
 	"maps"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 	"unicode"
+
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
+	"github.com/jarrod-lowe/jmail-core/internal/dynamotest"
+	"github.com/jarrod-lowe/jmail-core/internal/madeup"
+	"github.com/jarrod-lowe/jmail-core/internal/rows"
+	"github.com/jarrod-lowe/jmail-core/internal/users"
+	"github.com/jarrod-lowe/jmail-core/rdk-managed/deploytest"
 )
 
 // These are the tests of the proof itself, which need no environment.
@@ -104,5 +113,101 @@ func TestProofPlaceOf(t *testing.T) {
 	want := map[string]proofScore{"stemming": {asked: 2, first: 1, found: 1}, "codes": {asked: 1, found: 1}, meaningKind: {asked: 1}}
 	if got := scores(all, []int{1, 0, 4, 0}); !maps.Equal(got, want) {
 		t.Errorf("the scores are %v", got)
+	}
+}
+
+func TestManyMessages(t *testing.T) {
+	all := append(manyFillers(), manyNeedles()...)
+	ids, days, senders, labelled := map[string]bool{}, map[string]int{}, map[string]int{}, 0
+	for _, m := range all {
+		ids[m.message()] = true
+		days[m.at.Format(time.DateOnly)]++
+		senders[m.sender]++
+		if m.labelled {
+			labelled++
+		}
+		if m.subject == "" || m.text == "" || m.at.Before(manyStart) {
+			t.Errorf("%s isn't whole, or is too old", m.id)
+		}
+	}
+	if len(ids) != len(all) || 2*len(all) <= 3000 || len(days) != manyDays || labelled < 45 || labelled > 60 || senders["busy"] < 500 {
+		t.Errorf("of %d messages, %d have their own ID. They are on %d days, %d have the label, and the busiest sender has %d",
+			len(all), len(ids), len(days), labelled, senders["busy"])
+	}
+	last := 0
+	for _, m := range all {
+		if !m.at.Before(manyStart.AddDate(0, 0, 45)) {
+			last++
+		}
+	}
+	if last <= 400 || last > 500 {
+		t.Errorf("the last days have %d, which isn't nearly as many as a search names", last)
+	}
+	most := slices.Max(slices.Collect(maps.Values(days)))
+	if most < 150 || most > 250 {
+		t.Errorf("the busiest day has %d", most)
+	}
+}
+
+// The proof with many messages adds a membership that ends by itself, and takes all of that away again. It leaves the account.
+func TestManyMembership(t *testing.T) {
+	client := dynamodb.NewFromConfig(dynamotest.NewTable(t, dynamotest.Faults{}).Config())
+	login := users.Login{Issuer: "https://issuer.example/pool", Subject: "app"}
+	user := users.User{ID: madeup.User, Name: madeup.UserName}
+	if err := joinMany(t.Context(), client, "main", "app"); err == nil {
+		t.Error("it joins without a user")
+	}
+	before := append(users.Items(login, user, madeup.Account), users.Items(users.Login{Issuer: login.Issuer, Subject: "old"}, user, madeup.Account)[:3]...)
+	if err := rows.PutAll(t.Context(), client, "main", before[:5]); err != nil {
+		t.Fatal(err)
+	}
+	if err := rows.PutAll(t.Context(), client, "main", before[5:]); err != nil {
+		t.Fatal(err)
+	}
+	all := func() []rows.Item {
+		reply, err := client.Scan(t.Context(), &dynamodb.ScanInput{TableName: new("main")})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return reply.Items
+	}
+	for range 2 { // a run that was killed doesn't leave, and the next one joins again
+		if err := joinMany(t.Context(), client, "main", "app"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ending := 0
+	for _, row := range all() {
+		if row[rows.TTL] != nil {
+			ending++
+			if !reflect.DeepEqual(row[rows.SK], rows.Text("ACCT#"+manyAccount)) {
+				t.Errorf("%v ends", row)
+			}
+		}
+	}
+	if n := len(all()); ending != 2 || n != len(before)+2+3 {
+		t.Errorf("there are %d rows, and %d of them end", n, ending)
+	}
+	for range 2 {
+		if err := leaveMany(t.Context(), client, "main", "app"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if person, err := users.Find(t.Context(), client, "main", madeup.User); err != nil || !slices.Equal(person.Accounts, []string{madeup.Account}) || len(all()) != len(before)+3 {
+		t.Errorf("then there are %d rows, and the user is %+v, with the error %v", len(all()), person, err)
+	}
+	if err := joinMany(t.Context(), client, "main", "other"); err == nil {
+		t.Error("it joins a login that isn't the user's")
+	}
+}
+
+func TestManyIsOnlyForTest(t *testing.T) {
+	if table, err := manyTable("test", deploytest.Dev); err != nil || table != "jmail-core-test-main" {
+		t.Errorf("the table is %q, and the error %v", table, err)
+	}
+	for _, c := range [][2]string{{"prod", deploytest.Prod}, {"prod", deploytest.Dev}, {"test", deploytest.Prod}, {"", deploytest.Dev}, {"other", deploytest.Stage}} {
+		if table, err := manyTable(c[0], c[1]); err == nil {
+			t.Errorf("for %v it gives %s", c, table)
+		}
 	}
 }

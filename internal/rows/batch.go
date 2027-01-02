@@ -20,8 +20,9 @@ const MaxBatch = 100
 
 // maxPuts is the most rows that DynamoDB writes in one batch, and putsAtOnce how many batches PutAll has under way.
 const (
-	maxPuts    = 25
-	putsAtOnce = 8
+	maxPuts     = 25
+	putsAtOnce  = 8
+	readsAtOnce = 8 // batches, for ReadAll
 )
 
 const (
@@ -63,6 +64,23 @@ func ReadBatch(ctx context.Context, client *dynamodb.Client, table string, keys 
 		}
 	}
 	return nil, errors.New("read some rows: DynamoDB kept leaving some out")
+}
+
+// ReadAll is ReadBatch for any number of rows. They aren't read together.
+func ReadAll(ctx context.Context, client *dynamodb.Client, table string, keys []Item, names []string) ([]Item, error) {
+	found := make([][]Item, (len(keys)+MaxBatch-1)/MaxBatch)
+	group, ctx := errgroup.WithContext(ctx)
+	group.SetLimit(readsAtOnce)
+	for i := range found {
+		group.Go(func() (err error) {
+			found[i], err = ReadBatch(ctx, client, table, keys[i*MaxBatch:min((i+1)*MaxBatch, len(keys))], names)
+			return err
+		})
+	}
+	if err := group.Wait(); err != nil {
+		return nil, err
+	}
+	return slices.Concat(found...), nil
 }
 
 // PutAll writes whole rows, over any that are there, and with no conditions. No two can have the same key. They aren't

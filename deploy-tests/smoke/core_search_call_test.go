@@ -9,6 +9,7 @@ package smoke_test
 
 import (
 	"crypto/rand"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -31,6 +32,7 @@ type searchResults struct {
 	} `json:"results"`
 	SearchedByMeaning bool       `json:"searchedByMeaning"`
 	CompleteBackTo    *time.Time `json:"completeBackTo"`
+	Incomplete        bool       `json:"incomplete"`
 }
 
 func searching(account, text string) smoke.CoreSearchRequest {
@@ -44,8 +46,13 @@ func search(t *testing.T, text string) searchResults {
 
 func searchWith(t *testing.T, body map[string]any) searchResults {
 	t.Helper()
+	return searchIn(t, madeup.Account, body)
+}
+
+func searchIn(t *testing.T, account string, body map[string]any) searchResults {
+	t.Helper()
 	start := time.Now()
-	reply := loggedIn(t).Search(smoke.CoreSearchRequest{Acct: madeup.Account, Body: body})
+	reply := loggedIn(t).Search(smoke.CoreSearchRequest{Acct: account, Body: body})
 	took := time.Since(start)
 	reply.Answered()
 	fits(t, "search", reply)
@@ -59,6 +66,14 @@ func searchWith(t *testing.T, body map[string]any) searchResults {
 		t.Errorf("whether it searched by meaning is %v", got.SearchedByMeaning)
 	}
 	return got
+}
+
+// ids are those of the messages that were found, the best first.
+func (r searchResults) ids() (all []string) {
+	for _, one := range r.Results {
+		all = append(all, one.Messages...)
+	}
+	return all
 }
 
 // has says whether a search found a message by its words.
@@ -110,83 +125,160 @@ func TestCoreSearchFindsANewMessage(t *testing.T) {
 	}
 }
 
-// The two messages are stored once, and are then the same for each run. Nothing else is from their sender.
+// storeFrom stores a message from a sender that nothing else has. It is stored once, and is then the same for each run.
+func storeFrom(t *testing.T, client *typekit.Client, sender, key, text string, at time.Time) typekit.Stored {
+	t.Helper()
+	stored, err := client.Store(t.Context(), madeup.Account, typekit.Message{
+		Envelope: contract.Envelope{
+			DedupeKey: sender + "-" + key, DeliveryID: "d1", Direction: contract.DirectionIn, SortAt: at,
+			SenderVerified: contract.VerifiedUnknown, Title: "Made up",
+			Participants: []contract.Participant{{Role: contract.RoleFrom, Address: contract.Address{
+				Kind: madeup.AddressKind, Value: sender + "@madeup.example",
+			}}},
+		},
+		Content: contract.Content{Display: contract.Display{Text: text}, Text: contract.Text{Body: text, Full: text}},
+		Files:   []typekit.File{{ID: "raw", Role: contract.FileRaw, MediaType: "text/plain", Charset: "utf-8", Data: []byte(text)}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return stored
+}
+
+// fromSender is a filter for the messages of storeFrom, with what else this says.
+func fromSender(sender string, more map[string]any) map[string]any {
+	filters := map[string]any{"from": []map[string]string{{"kind": madeup.AddressKind, "value": sender + "@madeup.example"}}}
+	maps.Copy(filters, more)
+	return filters
+}
+
+// untilTwo waits until the index has both messages of a sender. By meaning, all that fits a filter is found, whatever it says.
+func untilTwo(t *testing.T, sender, text string) {
+	t.Helper()
+	for try := 1; len(searchWith(t, map[string]any{"text": text, "filters": fromSender(sender, nil)}).Results) != 2; try++ {
+		if try == 15 {
+			t.Fatal("a search doesn't find both messages of the sender")
+		}
+		time.Sleep(4 * time.Second)
+	}
+}
+
 func TestCoreSearchFilters(t *testing.T) {
 	beMember(t)
 	client := typekitClient(t)
 	if err := client.Register(t.Context(), madeuptype.Manifest(madeuptype.Sample)); err != nil {
 		t.Fatal(err)
 	}
-	sender := contract.Address{Kind: madeup.AddressKind, Value: "search-filters@madeup.example"}
+	const sender = "search-filters"
 	day := time.Date(2025, 2, 1, 9, 0, 0, 0, time.UTC)
-	store := func(key, text string, at time.Time) string {
-		stored, err := client.Store(t.Context(), madeup.Account, typekit.Message{
-			Envelope: contract.Envelope{
-				DedupeKey: "search-filters-" + key, DeliveryID: "d1", Direction: contract.DirectionIn, SortAt: at,
-				SenderVerified: contract.VerifiedUnknown, Title: "Made up",
-				Participants: []contract.Participant{{Role: contract.RoleFrom, Address: sender}},
-			},
-			Content: contract.Content{Display: contract.Display{Text: text}, Text: contract.Text{Body: text, Full: text}},
-			Files:   []typekit.File{{ID: "raw", Role: contract.FileRaw, MediaType: "text/plain", Charset: "utf-8", Data: []byte(text)}},
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		return stored.MessageID
-	}
-	older := store("older", "The marmalade is on the top shelf.", day)
-	newer := store("newer", "The ladder is behind the shed.", day.AddDate(0, 0, 1))
-	ids := func(got searchResults) (all []string) {
-		for _, one := range got.Results {
-			all = append(all, one.Messages...)
-		}
-		return all
-	}
-	from := []map[string]string{{"kind": sender.Kind, "value": sender.Value}}
+	older := storeFrom(t, client, sender, "older", "The marmalade is on the top shelf.", day).MessageID
+	newer := storeFrom(t, client, sender, "newer", "The ladder is behind the shed.", day.AddDate(0, 0, 1)).MessageID
 	between := day.Add(time.Hour).Format(time.RFC3339)
+	since, before := map[string]any{"since": between}, map[string]any{"before": between}
 
 	// This needs no index, so it is right at once.
 	for name, c := range map[string]struct {
 		filters map[string]any
 		want    []string
 	}{
-		"a sender":        {map[string]any{"from": from}, []string{newer, older}},
-		"a sender since":  {map[string]any{"from": from, "since": between}, []string{newer}},
-		"a sender before": {map[string]any{"from": from, "before": between}, []string{older}},
+		"a sender":        {nil, []string{newer, older}},
+		"a sender since":  {since, []string{newer}},
+		"a sender before": {before, []string{older}},
 	} {
-		if got := searchWith(t, map[string]any{"filters": c.filters}); !slices.Equal(ids(got), c.want) || got.CompleteBackTo != nil {
-			t.Errorf("%s, with no text: it lists %v, not %v", name, ids(got), c.want)
+		got := searchWith(t, map[string]any{"filters": fromSender(sender, c.filters)})
+		if !slices.Equal(got.ids(), c.want) || got.CompleteBackTo != nil {
+			t.Errorf("%s, with no text: it lists %v, not %v", name, got.ids(), c.want)
 		}
 	}
 
-	// By meaning, all that fits the filter is found, whatever it says.
 	where := "where is the jam"
-	for try := 1; len(searchWith(t, map[string]any{"text": where, "filters": map[string]any{"from": from}}).Results) != 2; try++ {
-		if try == 15 {
-			t.Fatal("a search doesn't find both messages of the sender")
-		}
-		time.Sleep(4 * time.Second)
-	}
+	untilTwo(t, sender, where)
 	for name, c := range map[string]struct {
 		filters map[string]any
 		want    string
-	}{
-		"since":  {map[string]any{"from": from, "since": between}, newer},
-		"before": {map[string]any{"from": from, "before": between}, older},
-	} {
-		if got := searchWith(t, map[string]any{"text": where, "filters": c.filters}); !slices.Equal(ids(got), []string{c.want}) {
-			t.Errorf("%s: it finds %v, not %s", name, ids(got), c.want)
+	}{"since": {since, newer}, "before": {before, older}} {
+		got := searchWith(t, map[string]any{"text": where, "filters": fromSender(sender, c.filters)})
+		if !slices.Equal(got.ids(), []string{c.want}) {
+			t.Errorf("%s: it finds %v, not %s", name, got.ids(), c.want)
 		}
 	}
 
 	// The account has more than one window has, and these two are among its oldest.
 	got := searchWith(t, map[string]any{"text": "the marmalade on the top shelf", "filters": map[string]any{"since": "2025-01-01T00:00:00Z"}})
-	if !slices.Contains(ids(got), older) {
+	if !slices.Contains(got.ids(), older) {
 		t.Error("a search of a long time doesn't find the message")
 	}
 	if got.CompleteBackTo != nil {
 		t.Logf("it looked at all back to %s", got.CompleteBackTo.Format(time.DateOnly))
 	}
+}
+
+// Two messages, each with a thread of its own, are searched for by what their threads are. They end as they were: unread, in
+// the inbox, and without labels.
+func TestCoreSearchFiltersByThread(t *testing.T) {
+	label, _, _ := twoLabels(t)
+	client := typekitClient(t)
+	if err := client.Register(t.Context(), madeuptype.Manifest(madeuptype.Sample)); err != nil {
+		t.Fatal(err)
+	}
+	const sender = "search-threads"
+	day := time.Date(2025, 2, 3, 9, 0, 0, 0, time.UTC)
+	one := storeFrom(t, client, sender, "one", "The accordion is in the attic.", day)
+	two := storeFrom(t, client, sender, "two", "The canoe is under the veranda.", day.AddDate(0, 0, 1))
+	change := func(threads ...map[string]any) int {
+		reply := loggedIn(t).ModifyThreads(marking(madeup.Account, rand.Text(), threads...))
+		return reply.Status
+	}
+	seen := arrivedOf(t, one.ThreadID)
+	asItWas := func(thread string) map[string]any {
+		return map[string]any{
+			"id": thread, "arrived": arrivedOf(t, thread), "place": "inbox", "takeOff": []string{label.ID, "flagged"}, "read": false,
+		}
+	}
+	first, second := asItWas(one.ThreadID), asItWas(two.ThreadID)
+	defer func() { // it isn't a Cleanup, as no request can be made in one
+		if status := change(first, second); status != http.StatusOK {
+			t.Errorf("the threads aren't as they were: the status is %d", status)
+		}
+	}()
+	is(t, "as they were", modifyThreads(t, madeup.Account, rand.Text(), first, second), http.StatusOK) // if a run broke off
+	where := "where is the musical instrument"
+	untilTwo(t, sender, where)
+
+	finds := func(what string, filters map[string]any, text string, want ...string) {
+		t.Helper()
+		body := map[string]any{"filters": filters}
+		if text != "" {
+			body["text"] = text
+		}
+		got := searchWith(t, body)
+		ids := got.ids()
+		if slices.Sort(ids); !slices.Equal(ids, slices.Sorted(slices.Values(want))) || got.Incomplete {
+			t.Errorf("%s: it finds %v, not %v, and says incomplete: %v", what, ids, want, got.Incomplete)
+		}
+	}
+	// A change counts at once, as the index has nothing of it.
+	is(t, "put on", modifyThreads(t, madeup.Account, rand.Text(), map[string]any{
+		"id": one.ThreadID, "arrived": seen, "putOn": []string{label.ID, "flagged"}, "read": true,
+	}), http.StatusOK)
+	labelled := map[string]any{"labels": []string{label.ID}, "flagged": true}
+	finds("a label and the flag", labelled, where, one.MessageID)
+	finds("in quotes", labelled, `"accordion"`, one.MessageID)
+	finds("no text", fromSender(sender, labelled), "", one.MessageID)
+	finds("unread", fromSender(sender, map[string]any{"unread": true}), where, two.MessageID)
+	finds("the inbox", fromSender(sender, map[string]any{"places": []string{"inbox"}, "since": "2025-02-03T00:00:00Z", "before": "2025-02-05T00:00:00Z"}),
+		where, one.MessageID, two.MessageID)
+	is(t, "to the trash", modifyThreads(t, madeup.Account, rand.Text(), map[string]any{
+		"id": one.ThreadID, "arrived": seen, "place": "trash",
+	}), http.StatusOK)
+	finds("not in the trash", fromSender(sender, nil), where, two.MessageID)
+	finds("the trash", fromSender(sender, map[string]any{"places": []string{"trash"}, "labels": []string{label.ID}}), where, one.MessageID)
+
+	wrong := searching(madeup.Account, where)
+	wrong.Body = map[string]any{"text": where, "filters": map[string]any{"labels": []string{noLabel}}}
+	isNotFound(t, "no such label", loggedIn(t).Search(wrong))
+	wrong.Body = map[string]any{"text": where, "filters": map[string]any{"places": []string{"all"}}}
+	wrongAt(t, loggedIn(t).Search(wrong), http.StatusBadRequest, "invalidRequest", "body", "/filters/places/0")
 }
 
 func TestCoreSearchInAnotherAccount(t *testing.T) {

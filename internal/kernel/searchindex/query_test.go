@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/service/s3vectors"
+	"github.com/aws/aws-sdk-go-v2/service/s3vectors/types"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/chunks"
 	"github.com/jarrod-lowe/jmail-core/internal/titantest"
 	"github.com/jarrod-lowe/jmail-core/internal/vectortest"
 )
@@ -21,6 +23,9 @@ func TestASearchLooksInTheFieldsOfTheIndex(t *testing.T) {
 		fake, _ := put(t, language, message(), 1)
 		for _, word := range []string{"00042", "budget", "ann", "quoted"} {
 			found, err := searcher(fake, language).ByWords(t.Context(), word, 10, Filter{})
+			if len(found) == 1 && found[0].Score > 0 {
+				found[0].Score = 0
+			}
 			if err != nil || !reflect.DeepEqual(found, []Found{{Message: "m1", Words: true}}) {
 				t.Errorf("%s: for %s it found %v, with the error %v", language, word, found, err)
 			}
@@ -66,5 +71,24 @@ func TestASearchThatAWSRefuses(t *testing.T) {
 func TestASearchWithoutAnIndex(t *testing.T) {
 	if found, err := searcher(vectortest.New(t), "en").ByWords(t.Context(), "a", 10, Filter{}); err != nil || found != nil {
 		t.Errorf("it found %v, with the error %v", found, err)
+	}
+}
+
+// The best score is first, so that the results of several searches can be merged.
+func TestScores(t *testing.T) {
+	fake, _ := put(t, "en", message(), 1)
+	other := message()
+	other.ID, other.Text = "m2", "the budget and the quoted invoice"
+	s := searcher(fake, "en")
+	if err := Put(t.Context(), s.Client, s.Bucket, "a1", "en", other, []chunks.Chunk{{Key: "0"}}, [][]float32{titantest.Vector("0")}); err != nil {
+		t.Fatal(err)
+	}
+	found, err := s.ByWords(t.Context(), "the budget and the quoted invoice", 10, Filter{})
+	if err != nil || len(found) != 2 || found[0].Message != "m2" || found[0].Score <= found[1].Score || found[1].Score <= 0 {
+		t.Errorf("it found %+v, with the error %v", found, err)
+	}
+	// It is the sum over the fields that have a word.
+	if got := scoreOf([]types.Bm25Score{{Score: new(float32(1.5))}, {Score: new(float32(2))}}); got != 3.5 {
+		t.Errorf("the score is %v", got)
 	}
 }

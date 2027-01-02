@@ -172,6 +172,39 @@ func members(
 	return reply.Items[0], reply.Items[1:], nil
 }
 
+// MessageIDs gives the IDs of a thread's messages in this time, the newest first, and no more than most. No since or before is
+// no limit.
+func MessageIDs(
+	ctx context.Context, client *dynamodb.Client, table, account, thread string, since, before time.Time, most int,
+) ([]string, error) {
+	from, to := rows.InThread, rows.InThread+":" // which is after any digit
+	if !since.IsZero() {
+		from += strings.TrimSuffix(rows.Position(since, ""), "#") // which is before any of that time
+	}
+	if !before.IsZero() {
+		to = rows.InThread + strings.TrimSuffix(rows.Position(before, ""), "#")
+	}
+	var ids []string
+	pages := dynamodb.NewQueryPaginator(client, &dynamodb.QueryInput{
+		TableName: &table, KeyConditionExpression: aws.String(rows.PK + " = :pk AND " + rows.SK + " BETWEEN :from AND :to"),
+		ExpressionAttributeValues: rows.Item{
+			":pk": rows.Text(rows.ThreadPartition(account, thread)), ":from": rows.Text(from), ":to": rows.Text(to),
+		},
+		ScanIndexForward: aws.Bool(false), ConsistentRead: aws.Bool(true), Limit: aws.Int32(int32(most)), //nolint:gosec // it is a small constant
+	})
+	for pages.HasMorePages() && len(ids) < most {
+		page, err := pages.NextPage(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("read which messages a thread has: %w", err)
+		}
+		for _, member := range page.Items {
+			_, id, _ := strings.Cut(strings.TrimPrefix(text(member[rows.SK]), rows.InThread), "#")
+			ids = append(ids, id)
+		}
+	}
+	return ids[:min(len(ids), most)], nil
+}
+
 // Opened is which messages of a page a client needs the bodies of when somebody opens it: the thread's latest, if the page
 // starts with that, and then the newest that are unread. It gives their places in the list, in that order.
 func Opened(messages []Message, withLatest bool) []int {
