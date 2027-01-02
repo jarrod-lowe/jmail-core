@@ -346,9 +346,11 @@ func (a *attempt) get(ctx context.Context, key rows.Item) (rows.Item, error) {
 }
 
 // isTaken says whether another label than this one has the name. The name of a deleted one is free.
-func (a *attempt) isTaken(wanted, id string) bool {
+func (a *attempt) isTaken(wanted, id string) bool { return isTaken(a.labels, wanted, id) }
+
+func isTaken(all []rows.Item, wanted, id string) bool {
 	wanted = names.Folded(wanted)
-	return slices.ContainsFunc(a.labels, func(row rows.Item) bool {
+	return slices.ContainsFunc(all, func(row rows.Item) bool {
 		return row[deleted] == nil && text(row[rows.SK]) != id && names.Folded(text(row[name])) == wanted
 	})
 }

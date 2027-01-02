@@ -92,9 +92,10 @@ func read(raw []byte) (*document, error) {
 	if d.validator, errs = validator.NewValidator(parsed, config.WithStrictMode(),
 		// A signature's, and what has names that aren't in the document: a type's own variables, the languages of words, and
 		// in the reply of /v1/words the phrases and the types. So has all that is in a body's detail, which is the type's, the
-		// args of a rule's step, and the values of a timer.
+		// args of a rule's step, the values of a timer, and the kinds of address of a type's form.
 		config.WithStrictIgnoredHeadersExtra("X-Amz-Date", "X-Amz-Security-Token"),
 		config.WithStrictIgnorePaths("$.body.variables.*", "$.body.words.*", "$.body.core['*.*']", "$.body.types.*", "$.body.types.*.*",
+			"$.body.compose.addressFormats.*", "$.body.types[*].compose.addressFormats.*",
 			"$.body.detail.**", "$.body.messages[*].content.body.detail.**",
 			"$.body.lists[*].rules[*].steps[*].args.**", "$.body.afterEverything[*].steps[*].args.**", "$.body.steps[*].args.**",
 			"$.body.threads[*].timer.values.**", "$.body.threads[*].thread.timer.values.**", "$.body.thread.timer.values.**",

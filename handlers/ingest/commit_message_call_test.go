@@ -143,7 +143,7 @@ func TestCommitMessageTellsTheListeners(t *testing.T) {
 	if err := json.Unmarshal([]byte(reply.Body), &got); err != nil || got.ThreadID == "" {
 		t.Fatalf("the reply is %d %s", reply.Status, reply.Body)
 	}
-	caller.heard.Expect(t, "a new message", "a1/"+got.ThreadID)
+	caller.heard.Expect(t, "a new message, and the label that the account starts with", "a1/"+got.ThreadID, "a1/")
 	sendAs(t, caller, postCommit, "a1", envelope(contentHash, ""))
 	caller.heard.Expect(t, "a repeat")
 }
@@ -252,6 +252,7 @@ var longest = map[string]float64{
 	"^[0-9a-f]{64}$":           64,
 	"^[a-z][a-zA-Z0-9]{0,31}$": 32,
 	"^[a-z][a-zA-Z0-9]{0,39}$": 40,
+	"^[a-z][a-z0-9-]{0,31}$":   32,
 	`^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-5][0-9](\.[0-9]{1,9})?Z$`: 30,
 }
 

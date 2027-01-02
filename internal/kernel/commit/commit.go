@@ -65,7 +65,8 @@ var ErrConflict = errors.New("other changes kept getting in the way")
 
 // Listeners are the clients that are open and listen to an account.
 type Listeners interface {
-	// Changed tells them which threads of the account changed. There are none if it was only the account's labels or contacts. It has to
+	// Changed tells them which threads of the account changed. There are none if it was the account's labels or contacts, and
+	// a change to both calls it twice. It has to
 	// stop when the context ends. Its error is logged, so it may not have the ID of an account or a thread in it. There are
 	// never more threads than rows in a transaction, which is 100, so their IDs are about 3 KB at most.
 	Changed(ctx context.Context, account string, threads []string) error
@@ -116,8 +117,11 @@ func (c *Committer) Do(ctx context.Context, decide func(context.Context, *Tx) er
 		// DynamoDB makes the change once, and still says that it went through.
 		_, err = c.client.TransactWriteItems(ctx, &dynamodb.TransactWriteItemsInput{TransactItems: items})
 		if err == nil {
-			if len(tx.threads) > 0 || tx.others {
+			if len(tx.threads) > 0 {
 				c.tell(ctx, tx.threads)
+			}
+			if tx.others { // one message can't say both
+				c.tell(ctx, nil)
 			}
 			return nil
 		}
@@ -186,7 +190,8 @@ type Tx struct {
 	logged  bool
 	// threads are the IDs of those that the log says changed, for the listeners.
 	threads []string
-	others  bool // whether the log names any label or contact
+	others  bool     // whether the log names any label or contact
+	also    []string // the labels that AlsoChanged named
 	err     error
 }
 
@@ -289,7 +294,7 @@ func (tx *Tx) Fetched(k rows.Item) rows.Item {
 // Try does a part of the change, if it fits in a transaction with what there is already and the log. If not, the change is
 // as though it hadn't been tried, and doesn't rely on what the part read. The part can't be the log.
 func (tx *Tx) Try(part func() error) (fits bool, err error) {
-	order, had := len(tx.order), make(map[key]*row, len(tx.rows))
+	also, order, had := len(tx.also), len(tx.order), make(map[key]*row, len(tx.rows))
 	for k, r := range tx.rows {
 		was := *r
 		was.add = maps.Clone(r.add)
@@ -305,7 +310,7 @@ func (tx *Tx) Try(part func() error) (fits bool, err error) {
 	if len(tx.rows) < maxRows && bytes <= maxBytes { // less than, as the log is a row too
 		return true, nil
 	}
-	tx.order, tx.rows = tx.order[:order], had
+	tx.also, tx.order, tx.rows = tx.also[:also], tx.order[:order], had
 	return false, nil
 }
 
@@ -364,6 +369,15 @@ func (tx *Tx) Add(pk, sk string, numbers map[string]int64) {
 	}
 }
 
+// AlsoChanged is for a change that changes some of the account's own labels besides what it is about. Log then names those too,
+// so this has to come before it.
+func (tx *Tx) AlsoChanged(ids ...string) {
+	if tx.logged {
+		_ = tx.fail(errors.New("a change is logged before all of it is known"))
+	}
+	tx.also = append(tx.also, ids...)
+}
+
 // Log says what the change did, in the row that feeds the events. Every change that writes needs exactly one. The field
 // "threads" is the list of the IDs of all threads that a client would now see differently, and the listeners get it. "labels"
 // and "contacts" are the same for the account's own labels and its contacts, of which the listeners hear only that something
@@ -374,6 +388,21 @@ func (tx *Tx) Log(fields rows.Item) {
 		_ = tx.fail(errors.New("a change is logged twice"))
 	}
 	tx.logged = true
+	if len(tx.also) > 0 {
+		named, err := textsIn(fields[labels])
+		if err != nil {
+			_ = tx.fail(err)
+		}
+		list := &types.AttributeValueMemberL{}
+		for _, id := range append(named, tx.also...) {
+			list.Value = append(list.Value, rows.Text(id))
+		}
+		fields = maps.Clone(fields)
+		if fields == nil {
+			fields = rows.Item{}
+		}
+		fields[labels] = list
+	}
 	var err error
 	if tx.threads, err = textsIn(fields[threads]); err != nil {
 		_ = tx.fail(err)

@@ -79,7 +79,7 @@ compare totals. Core's tests after a deployment write them, and store the one me
 | `STATE` | `META`, `USAGE`, `SET#<type>` | Settings (so far the account's name and language), bytes stored, and type settings |
 | `STATE` | `LIMIT#<name>#<window>#<login>` | How often a login used something that has [a limit](SECURITY.md#limits) (6.10), in `count`. So far the only name is `search`. The window is when it started, in seconds since 1970. The login is a hash of its issuer and subject, as an issuer can have a `#` in it and the two can be longer than a key. One conditional write counts a use, and fails at the limit. Kept a day after the window ends |
 | `LOG` | `<time-ordered ID>` | One row a commit: changed IDs, `events`, `who`. [The commit helper](#commits) adds `account`, `commit` (the same ID as `SK`) and, if there are events, `eventNames`, each of their names once. `correlationId` is there if it came from [a delivery](README.md#running-it). Feeds [the event bus](TYPE-CONTRACT.md#3-events-from-core). Kept 30 days. Rows from before 6.1 lack those four |
-| `LABELS` | `META`, `<label>` | A label you made: `name`, and when it was [`deleted`](CLIENT-NEEDS.md#undoing-a-deleted-label), if it was. [Built-in ones](ORGANISING.md#labels) are in core's release, not here. `META` has only a `rev`, which [changes with any label](#commits) |
+| `LABELS` | `META`, `<label>` | A label you made: `name`, and when it was [`deleted`](CLIENT-NEEDS.md#undoing-a-deleted-label), if it was. [Built-in ones](ORGANISING.md#labels) are in core's release, not here. One that [comes with the starting rules](RULES.md#labels-that-come-with-the-starting-rules) is, with the same ID in every account. `META` has only a `rev`, which [changes with any label](#commits) |
 | `OWN` | `<kind>#<value>` | An address the account holds, the name to send as, whether it is the default |
 | `DEV` | `<device>` | **Superseded**, as [no push service is used](CLIENT-NEEDS.md#phone-notifications) (2026-12-31). Where to send [phone notifications](CLIENT-NEEDS.md#phone-notifications), which ones, and how much they say |
 | `RULES` | `META`, `<rule>` | Your [rules](RULES.md), each with its steps, `enabled`, and [`from`](RULES.md#when-starting-rules-change) if it is a copy of a starting rule. `META` holds the order of each list. Every change to a rule writes `META`, so its `rev` changes. It was to change with a label too, but since 6.14 it doesn't: whether a rule [names a deleted one](RULES.md#turning-a-rule-off) is looked up each time, and only if a rule that is on names any. So far a rule's row has the rule as JSON text, in `rule`, and `META` has `order`, the IDs for each trigger. Accounts from before 6.23 also have `given`, the starting rules that they were given, which nothing reads. All are made [when first needed](RULES.md) |
@@ -194,7 +194,8 @@ Every change a client can see goes through one helper.
      same key.
 3. On a conflict, start again from step 1 after a short random wait, up to 8 times.
 4. Publish [the nudge](PROTOCOL.md#live-updates), with the `threads` of the `LOG` row, and wait a second at most. If the row
-   has only `labels`, the IDs of the account's own that changed, or `contacts`, the same for those, the nudge names no thread. If that
+   has `labels`, the IDs of the account's own that changed, or `contacts`, the same for those, there is a nudge that names no thread
+   too. If that
    fails, log it and carry on. The helper does this itself, and can't be made without something to tell, so no change can
    forget it. A test or a tool that tells nobody has to say so.
 
@@ -249,6 +250,11 @@ worst:
 | Address rows | none: [they are written before it](#rows-for-each-address). "What fits, and the rest by `enrich` at once afterwards" is **superseded** (the owner, 2027-01-02) |
 | People rows | settled in 6.9 |
 
+**The first message of an account needs more, and still fits** (6.21): it also writes [the copy of the starting
+rules](RULES.md), a row for each of the 10, and `LABELS` `META` and a row for the one label that comes with them. But only those rules
+run for it, and they set no tags, add no messages and finish none. So it is at most 89 and 12, less the 4 for tags: 97. A starting
+rule or a label that is added needs a row of these.
+
 **A label that a rule puts on is checked by its own row too,** as for `threads:modify` below. That takes none of the room: a
 label that is new on the thread needs 3 rows and not 4, as it has no old ones. So the labels that were there and those that are
 there after are together at most 9. A label that a rule can't put on is looked up without a check, so it takes no row.
@@ -288,7 +294,7 @@ are done, written in the same transaction as each piece. A repeat resumes until 
   [rules](RULES.md#after-a-thread-moves) haven't changed (6.26), and what those rules do can need more.
   Threads of the same month share the months' rows, which then leaves 4 or 5 for each. Each label on a thread is 2 more, for its
   list. The key and the log are 2 for the piece. So 100 threads with no labels take from 4 to 13 transactions, and more if they
-  have many. The most for one thread is 61, if all 9 of its labels are swapped for others while it is moved, marked,
+  have many. If it also makes [the first copy of the rules](#commits), that is 12 more. The most for one thread is otherwise 61, if all 9 of its labels are swapped for others while it is moved, marked,
   flagged and given another day, and 2 more if its rules look at other threads. The helper undoes a thread that turns out not to fit, and the next piece begins with it.
 - **A label that is put on is checked by its own row** in `LABELS`: that it is there and isn't deleted when the piece
   is saved. That is one row for each label that the piece really puts on, however many threads get it, so one row for

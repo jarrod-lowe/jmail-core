@@ -52,7 +52,7 @@ what. **Designed** means another page says how. **Proposed** means it was missin
 | Build a rule from an email, with matches and near misses | [Rules](RULES.md#making-one) | Designed | 6 |
 | Say what a change to a rule would do before it is saved, such as how many threads would be deleted | [`rules:preview`](RULES.md#making-one) | Designed | 6, 9 |
 | Change how long mail stays in trash, spam or any other place | A rule, ["Keep for 30 days"](RULES.md#after-a-thread-moves) or one like it | Designed | 9 |
-| Block a sender, or a whole domain | The label "Blocked" [on a contact](ORGANISING.md#contacts) with that address, like any other. [The rule](RULES.md#trash-and-spam) does the rest | Designed | 6 |
+| Block a sender, or a whole domain | The label "Blocked" [on a contact](ORGANISING.md#contacts) with that address, like any other. [The rule](RULES.md#trash-and-spam) does the rest. A client finds the label by the one that the rule "Blocked senders" names, as it can have another name | Built (6.21). An account with its own copy of the rules from before has to [add the rule](RULES.md#when-starting-rules-change), which brings the label | 6 |
 | Leave mail out of summaries, or give it a summary of the user's own | [Summaries by rule](RULES.md#summaries) | Designed | 7 |
 | Archive, file or mark mail read by rule, and know which rule did it | [Your rules](RULES.md#when-your-rule-moves-a-thread) | Built (6.14) | 6 |
 | Send messages like one to a thread the user picks | [Joining a thread](RULES.md#joining-a-thread) | Designed | 6 |

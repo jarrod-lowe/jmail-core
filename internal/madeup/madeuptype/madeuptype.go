@@ -7,9 +7,22 @@ import "github.com/jarrod-lowe/jmail-core/contract"
 // Sample is the made-up type of make sample, of the test of typekit and of package browsermail.
 const Sample = "sample"
 
+// Note is a made-up type that a person can create, and that only their account sees.
+const Note = "sampleNote"
+
 // Manifest is that of a made-up type with this name. Whoever registers one in AWS has to use this, as its audience can
-// never change there.
+// never change there. Only Sample and Note have a form to create one.
 func Manifest(name string) contract.Manifest {
+	switch name {
+	case Sample:
+		return withForm(plain(name))
+	case Note:
+		return note()
+	}
+	return plain(name)
+}
+
+func plain(name string) contract.Manifest {
 	return contract.Manifest{
 		Type: name, ContractVersion: contract.Version, Icon: contract.IconMessage, Tone: contract.TonePlain,
 		Audience: contract.AudienceParticipants, AddressKinds: []string{"madeup"}, Summarise: false,

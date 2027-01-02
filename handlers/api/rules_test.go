@@ -70,7 +70,7 @@ func TestRules(t *testing.T) {
 	for range 2 { // the second is a repeat
 		isReply(t, "added", ruleCall(t, w, postRule, "", "k1", aRule("mine", `{"before":"join"}`)), http.StatusOK, shown(true))
 	}
-	if got := order(t, w); got != "suspect-mail github replies-to-you more-spam mine join answers back-again" {
+	if got := order(t, w); got != "suspect-mail github blocked-senders replies-to-you more-spam mine join answers back-again" {
 		t.Errorf("the rules are %s", got)
 	}
 	isReply(t, "a key of another request", ruleCall(t, w, postRule, "", "k1", aRule("mine", `{"after":"join"}`)),
@@ -94,7 +94,7 @@ func TestRules(t *testing.T) {
 	if reply := ruleCall(t, w, patchRule, "join", "", `{"description":""}`); strings.Contains(reply.Body, "description") {
 		t.Errorf("without its description, it is %s", reply.Body)
 	}
-	if got := order(t, w); got != "join suspect-mail github replies-to-you more-spam answers back-again" {
+	if got := order(t, w); got != "join suspect-mail github blocked-senders replies-to-you more-spam answers back-again" {
 		t.Errorf("the rules are %s", got)
 	}
 }
@@ -164,7 +164,7 @@ func TestRulesSayWhatIsWrong(t *testing.T) {
 			t.Errorf("%s: the reply is %d %s", name, reply.Status, reply.Body)
 		}
 	}
-	if got := order(t, w); got != "suspect-mail github replies-to-you more-spam join answers back-again" {
+	if got := order(t, w); got != "suspect-mail github blocked-senders replies-to-you more-spam join answers back-again" {
 		t.Errorf("the rules are %s", got)
 	}
 }

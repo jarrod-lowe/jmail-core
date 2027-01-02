@@ -28,6 +28,7 @@ import (
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/commit/committest"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/files"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/lists"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/ownlabels"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
 )
 
@@ -334,6 +335,7 @@ func TestCommitStoresAMessage(t *testing.T) {
 	same(t, "the log", log, rows.Item{
 		"account": rows.Text("a1"), "commit": rows.Text(commitID), "correlationId": rows.Text("d1"),
 		"eventNames": listOf(texts([]string{"message.stored"})),
+		"labels":     listOf(texts([]string{ownlabels.Starting[0].ID})), // as it is the account's first message
 		"at":         rows.Number(now.UnixMilli()), "who": rows.Text("type#madeup"),
 		"messages": listOf(texts([]string{got.MessageID})), "threads": listOf(texts([]string{got.ThreadID})),
 		"events": listOf([]types.AttributeValue{mapValue(rows.Item{

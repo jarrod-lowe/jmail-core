@@ -3,6 +3,7 @@ package contract
 import (
 	"errors"
 	"maps"
+	"os"
 	"reflect"
 	"slices"
 	"strconv"
@@ -36,6 +37,18 @@ func TestFullManifestFillsTheType(t *testing.T) {
 func withText(m *Manifest, key string) {
 	m.Variables = append(m.Variables, Variable{Key: key, Kind: KindText})
 	m.Words["en"][PhraseAbout], m.Words["en"][PhraseVariable(key)], m.Words["en"][PhraseAboutVariable(key)] = "a", "a", "a"
+}
+
+// withForm gives a manifest the form of the sample that has every field.
+func withForm(m *Manifest) *Compose {
+	data, err := os.ReadFile("testdata/manifest/good/form-that-sends.json")
+	if err != nil {
+		panic(err)
+	}
+	if *m, err = ParseManifest(data); err != nil {
+		panic(err)
+	}
+	return m.Compose
 }
 
 func TestWhatFitsAVariable(t *testing.T) {
@@ -84,6 +97,9 @@ func TestManifestLimits(t *testing.T) {
 				m.Words["en"][PhraseValue("v", value)] = "a"
 			}
 		}},
+		{"/compose/fields/3/maxLength", "at most 1000 for a line", MaxLine, func(m *Manifest, n int) { withForm(m).Fields[3].MaxLength = n }},
+		{"/compose/fields/4/maxLength", "maximum 50000", MaxText, func(m *Manifest, n int) { withForm(m).Fields[4].MaxLength = n }},
+		{"/compose/fields/0/maxItems", "maximum 1000", MaxAddresses, func(m *Manifest, n int) { withForm(m).Fields[0].MaxItems = n }},
 		{"/words/en/name", "maxLength 1000", 1000, func(m *Manifest, n int) { m.Words["en"][PhraseName] = strings.Repeat("ā", n) }},
 	} {
 		t.Run(limit.path+" "+limit.rule, func(t *testing.T) {
@@ -101,6 +117,60 @@ func TestManifestLimits(t *testing.T) {
 	m := goodManifest()
 	m.Words = nil
 	wantError(t, m.Validate(), "/words", "required en")
+}
+
+func TestTheFormFillsTheType(t *testing.T) {
+	good := samples(t, "manifest/good")
+	m, err := ParseManifest(good["form-that-sends"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := &Compose{
+		Finish: FinishSend, Attachments: true, AddressFormats: map[string]string{"sample": "email", "otherSample": "uri"},
+		Fields: []Field{
+			{Field: FieldTo, Kind: KindOfAddresses, Required: true, MaxItems: 50, AddressKinds: []string{"sample", "otherSample"}},
+			{Field: FieldCc, Kind: KindOfAddresses, AddressKinds: []string{"sample"}},
+			{Field: FieldBcc, Kind: KindOfAddresses, AddressKinds: []string{"sample"}},
+			{Field: FieldSubject, Kind: KindOfLine, MaxLength: 200},
+			{Field: FieldText, Kind: KindOfText, MaxLength: 20_000, Formats: []Format{FormatHTML, FormatPlain}},
+		},
+	}
+	if !reflect.DeepEqual(m.Compose, want) {
+		t.Errorf("the form was not read as it is written: %+v", m.Compose)
+	}
+	if m, err = ParseManifest(good["form-that-saves"]); err != nil || m.Compose.Finish != FinishSave || m.Compose.Attachments {
+		t.Errorf("the other form was not read as it is written: %+v, %v", m.Compose, err)
+	}
+	if m, err = ParseManifest(good["minimal"]); err != nil || m.Compose != nil {
+		t.Errorf("a type without a form has %+v, %v", m.Compose, err)
+	}
+}
+
+func TestLimitsOfAField(t *testing.T) {
+	for _, c := range []struct {
+		field         Field
+		length, items int
+	}{
+		{Field{Kind: KindOfLine}, MaxLine, 0},
+		{Field{Kind: KindOfLine, MaxLength: 5}, 5, 0},
+		{Field{Kind: KindOfText}, MaxText, 0},
+		{Field{Kind: KindOfText, MaxLength: 5}, 5, 0},
+		{Field{Kind: KindOfAddresses}, 0, MaxAddresses},
+		{Field{Kind: KindOfAddresses, MaxItems: 5}, 0, 5},
+	} {
+		if length, items := c.field.Limits(); length != c.length || items != c.items {
+			t.Errorf("the limits of %+v are %d and %d", c.field, length, items)
+		}
+	}
+}
+
+// The longest text, in the characters that take the most bytes, fits in content.json as often as it is there.
+func TestTheLongestTextFits(t *testing.T) {
+	text := strings.Repeat("\x01", MaxText)
+	c := Content{ContractVersion: Version, Display: Display{Text: text}, Text: Text{Subject: strings.Repeat("\x01", MaxLine), Body: text, Full: text}}
+	if err := c.Validate(); err != nil {
+		t.Error(err)
+	}
 }
 
 // A manifest with a field that nobody knows is refused, so each object of the schema must say so.

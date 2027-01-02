@@ -8,7 +8,7 @@ func TestTheListenersHearOfMail(t *testing.T) {
 	first := said(t, 1, "a")
 	w.upload(first)
 	thread := w.commit(first).ThreadID
-	w.heard.Expect(t, "a new thread", "a1/"+thread)
+	w.heard.Expect(t, "a new thread, and the label that the account starts with", "a1/"+thread, "a1/")
 
 	w.commit(first)
 	w.heard.Expect(t, "the same delivery again")
