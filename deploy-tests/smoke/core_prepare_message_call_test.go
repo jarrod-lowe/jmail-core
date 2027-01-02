@@ -18,6 +18,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aws/aws-sdk-go-v2/aws/retry"
+	smithyhttp "github.com/aws/smithy-go/transport/http"
+
 	"github.com/jarrod-lowe/jmail-core/internal/madeup"
 	"github.com/jarrod-lowe/jmail-core/rdk-managed/deploy-tests/smoke"
 )
@@ -87,15 +90,48 @@ func put(t *testing.T, to uploadLink, body string) int {
 // the link.
 func askS3(t *testing.T, request *http.Request) *http.Response {
 	t.Helper()
-	reply, err := (&http.Client{Timeout: 30 * time.Second, Transport: newConnections}).Do(request)
+	reply, err := untilAnswered(&http.Client{Timeout: 30 * time.Second, Transport: newConnections}, request, func(why error) {
+		t.Logf("S3 didn't answer, so this asks again: %v", why)
+	})
 	if err != nil {
+		t.Fatalf("S3 didn't answer: %v", err)
+	}
+	return reply
+}
+
+// untilAnswered sends a request up to three times, as the connection to S3 drops now and then (measured). The AWS SDK's own
+// rules say which errors to try again after, and how long to wait. Any answer is final, a refusal too. Sending it twice
+// is safe: a link to upload takes a file only once, so if only the answer to the first was lost, the second gets a 412. No
+// error has the link in it.
+func untilAnswered(client *http.Client, request *http.Request, again func(why error)) (*http.Response, error) {
+	rules := retry.NewStandard() // three attempts
+	for attempt := 1; ; attempt++ {
+		reply, err := client.Do(request)
+		if err == nil {
+			return reply, nil
+		}
 		var withLink *url.Error
 		if errors.As(err, &withLink) {
 			err = withLink.Err
 		}
-		t.Fatalf("S3 didn't answer: %v", err)
+		// The SDK wraps an error of the connection in this too.
+		if attempt == rules.MaxAttempts() || request.Context().Err() != nil || !rules.IsErrorRetryable(&smithyhttp.RequestSendError{Err: err}) {
+			return nil, err
+		}
+		wait, tooMany := rules.RetryDelay(attempt, err)
+		if tooMany != nil {
+			return nil, err
+		}
+		again(err)
+		time.Sleep(wait)
+		if request.GetBody != nil {
+			body, unread := request.GetBody()
+			if unread != nil {
+				return nil, unread
+			}
+			request.Body = body
+		}
 	}
-	return reply
 }
 
 // newConnections never uses a connection twice, nor one that another test left open.
