@@ -652,7 +652,7 @@ func TestTheFirstCopyOfTheRules(t *testing.T) {
 	}
 	w.comes(friday, 1)
 	w.isIn("with a new copy", thread, "now", "")
-	if n := len(w.keys("RULES")); n != 10 {
+	if n := len(w.keys("RULES")); n != len(rules.Starting)+1 {
 		t.Errorf("the account has %d rows of rules", n)
 	}
 }

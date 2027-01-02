@@ -12,6 +12,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 	"github.com/jarrod-lowe/jmail-core/contract"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/commit"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/ownlabels"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/repeats"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
 )
@@ -62,7 +63,7 @@ type Changer struct {
 
 // NewChanger makes a Changer. The client's credentials are what limit it to the account.
 //
-// If the account has no copy of the starting rules yet, the first change makes it too. The methods fail with
+// If the account has no copy of the starting rules yet, the first change makes it too, as Running does. The methods fail with
 // commit.ErrConflict if they lost to other changes every time, and with a *Refused if the rule would have mistakes. After any
 // error that isn't one of those or of this package's others, the change may have been made.
 func NewChanger(client *dynamodb.Client, table, account, user string, listeners commit.Listeners) *Changer {
@@ -72,6 +73,9 @@ func NewChanger(client *dynamodb.Client, table, account, user string, listeners 
 // Create adds a rule. The key is the client's own for the request. If this account had the same request with it in the last 24
 // hours, nothing changes, and it gives the rule as it is now, or fails with ErrNone if that was deleted since. It fails with
 // repeats.ErrKeyUsed if that was another request. If the rule has a From, that is as in Change.
+//
+// If a rule with a From names a starting label that the account has never had, saving it makes that label. It fails with
+// ownlabels.ErrTooMany if there is no room for it.
 func (c *Changer) Create(ctx context.Context, key string, r Rule, to Position) (Rule, error) {
 	request, err := repeats.Hash(struct {
 		Call string
@@ -109,13 +113,16 @@ func (c *Changer) Create(ctx context.Context, key string, r Rule, to Position) (
 		case a.had(r.ID):
 			return Rule{}, ErrTaken
 		}
+		if _, err := a.needs(ctx, r); err != nil {
+			return Rule{}, err
+		}
 		a.tx.Put(repeats.Row(c.account, key, request, c.now()))
 		return r, a.save(r)
 	})
 }
 
 // Change changes a rule. If its steps are given, or if it is turned on, all of it is checked, as a release can check more
-// than the one that saved it.
+// than the one that saved it. A new From or new steps can bring a label, as in Create.
 func (c *Changer) Change(ctx context.Context, id string, with Change) (Rule, error) {
 	return c.change(ctx, func(ctx context.Context, a *attempt) (Rule, error) {
 		r, err := a.find(id)
@@ -161,8 +168,14 @@ func (c *Changer) Change(ctx context.Context, id string, with Change) (Rule, err
 		if len(found) > 0 {
 			return Rule{}, &Refused{found}
 		}
+		makes := false
+		if with.From != nil || with.Steps != nil {
+			if makes, err = a.needs(ctx, r); err != nil {
+				return Rule{}, err
+			}
+		}
 		row, err := rowOf(c.account, r)
-		if err != nil || text(row[rule]) == was && slices.Equal(a.order[r.When], wasIn) {
+		if err != nil || !makes && text(row[rule]) == was && slices.Equal(a.order[r.When], wasIn) {
 			return r, err
 		}
 		return r, a.save(r)
@@ -203,6 +216,7 @@ type attempt struct {
 	rules   []Rule                          // those that can be read
 	written map[string]types.AttributeValue // each rule as it is stored, by its ID
 	count   int                             // of the rules in order
+	labels  ownlabels.Missing               // those that come with the copies, and with the rule that is saved
 }
 
 // change makes one change to the rules, and gives the rule that it was about. A commit can't check a query, so every change
@@ -220,7 +234,7 @@ func (c *Changer) change(ctx context.Context, decide func(context.Context, *atte
 		}
 		shown := []Rule{r}
 		// This is before the change is saved, so that if it fails, nothing is lost of a rule that is deleted.
-		if err := withProblems(ctx, c.client, c.table, c.account, shown); err != nil {
+		if err := withProblems(ctx, c.client, c.table, c.account, shown, a.labels); err != nil {
 			return err
 		}
 		changed = shown[0]
@@ -243,6 +257,9 @@ func (a *attempt) read(ctx context.Context) error {
 			return err
 		}
 		a.copies, a.meta = stored[1:], stored[0]
+		if err := a.withLabels(ctx, starting()...); err != nil {
+			return err
+		}
 	} else if stored, err = read(ctx, a.client, a.table, a.account); err != nil {
 		return err
 	}
@@ -265,6 +282,31 @@ func (a *attempt) read(ctx context.Context) error {
 		a.rules = append(a.rules, inOrder(ctx, a.meta, stored, when)...)
 	}
 	return nil
+}
+
+// withLabels notes which starting labels come with these rules.
+func (a *attempt) withLabels(ctx context.Context, all ...Rule) (err error) {
+	a.labels, err = ownlabels.MissingIn(ctx, a.tx, a.client, a.table, a.account, labelsIn(all...)...)
+	return err
+}
+
+// needs says whether saving a rule makes a starting label that it names.
+func (a *attempt) needs(ctx context.Context, r Rule) (bool, error) {
+	if r.From == nil {
+		return false, nil
+	}
+	all := []Rule{r}
+	if a.copies != nil {
+		all = append(starting(), r)
+	}
+	if err := a.withLabels(ctx, all...); err != nil {
+		return false, err
+	}
+	named := labelsIn(r)
+	if slices.ContainsFunc(named, func(id string) bool { return slices.Contains(a.labels.NoRoom, id) }) {
+		return false, ownlabels.ErrTooMany
+	}
+	return slices.ContainsFunc(named, a.labels.Makes), nil
 }
 
 func (a *attempt) get(ctx context.Context, key rows.Item) (rows.Item, error) {
@@ -339,6 +381,7 @@ func (a *attempt) saveOrder(changed string) {
 	meta := maps.Clone(a.meta)
 	meta[order] = &types.AttributeValueMemberM{Value: lists}
 	a.tx.Put(meta)
+	a.labels.Make(a.tx)
 	a.tx.Log(rows.Item{
 		"at": rows.Number(a.now().UnixMilli()), "who": rows.Text("user#" + a.user),
 		"rules": listOf(changed), "messages": listOf(), "threads": listOf(), "events": listOf(),

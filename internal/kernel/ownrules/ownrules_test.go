@@ -139,7 +139,7 @@ func TestAnAccountGetsItsCopyOnce(t *testing.T) {
 	was := rules.Starting
 	defer func() { rules.Starting = was }()
 	rules.Starting = nil
-	if ids, _ := w.runs(); !slices.Equal(ids, []string{"suspect-mail", "github", "replies-to-you", "more-spam", "join", "answers", "back-again"}) {
+	if ids, _ := w.runs(); !slices.Equal(ids, []string{"suspect-mail", "github", "blocked-senders", "replies-to-you", "more-spam", "join", "answers", "back-again"}) {
 		t.Errorf("after another release, the rules are %q", ids)
 	}
 }
@@ -154,7 +154,7 @@ func TestTheStoredForm(t *testing.T) {
 			written = text(row[rule])
 		}
 	}
-	name, description := "Join", rules.Starting[4].Description
+	name, description := "Join", startingRule("join").Description
 	want := `{"id":"join","when":"message.arrives","name":"` + name + `","description":"` + description + `",` +
 		`"from":{"id":"join","rev":1,"edited":false},"steps":[` +
 		`{"run":"findThread","args":{"message":{"ref":"trigger.message"}}},{"if":["findThread.thread","exists"]},` +

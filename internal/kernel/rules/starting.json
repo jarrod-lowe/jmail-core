@@ -17,6 +17,16 @@
       {"run": "github", "args": {"message": {"ref": "trigger.message"}}},
       {"do": "setMessage", "args": {"message": {"ref": "trigger.message"}, "about": {"ref": "github.about"}}}
     ]},
+  {"id": "blocked-senders", "rev": 1, "when": "message.arrives", "name": "Blocked senders",
+    "description": "Mail from anybody whose contact has the label Blocked, or from a whole domain that has it. It goes by who the mail says it is from, as forging a blocked address shouldn't get through. It joins a new thread, so that a conversation they answer in stays where it is, and the stop is so that nothing else reads it.",
+    "steps": [
+      {"run": "message", "args": {"message": {"ref": "trigger.message"}}},
+      {"run": "contacts", "args": {"address": {"ref": "message.claimedFrom"}}},
+      {"if": ["contacts.labels", "contains", [{"id": "lb_blocked2222222222222222222"}]]},
+      {"do": "joinThread", "args": {"message": {"ref": "trigger.message"}, "thread": {"id": "new"}}},
+      {"do": "moveThread", "args": {"thread": {"ref": "joinThread.thread"}, "place": {"id": "spam"}}},
+      {"stop": true}
+    ]},
   {"id": "replies-to-you", "rev": 1, "when": "message.arrives", "name": "Replies to you",
     "description": "An answer to something you wrote stays with that conversation, even if a rule of yours would have put it in another thread.",
     "steps": [

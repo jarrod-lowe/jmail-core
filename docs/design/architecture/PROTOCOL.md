@@ -375,6 +375,8 @@ publishes the IDs of the threads that changed, and nothing else: `{"threads":["â
   labels. A client asks for startup again. Its contacts are the same (6.21), though startup doesn't give them, so a client that
   shows those asks for them too. The web app does already, as it takes such a message to mean that core can't say
   which threads changed.
+- **A commit that changes threads and labels sends both messages** (6.21), such as the one for an account's first message, which
+  [brings a label](RULES.md#labels-that-come-with-the-starting-rules).
 - **Startup gives each account's `liveChannel`,** the whole name to listen to. A client uses it as it is, and takes it from
   each new startup, as it can change. [`getClient`](#how-a-client-connects) gives where to connect, and
   [openapi.yaml](../../../api/openapi.yaml) says how.

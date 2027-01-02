@@ -88,20 +88,20 @@ func refused(t *testing.T, when string, err error, want ...Mistake) {
 func TestWhereARuleGoes(t *testing.T) {
 	w := newWorld(t, dynamotest.Faults{})
 	w.create("a", Position{Before: "join"}) // which makes the copy too
-	w.are("before one", "suspect-mail github replies-to-you more-spam a join answers back-again")
-	if ids, _ := w.runs(); len(ids) != 8 {
+	w.are("before one", "suspect-mail github blocked-senders replies-to-you more-spam a join answers back-again")
+	if ids, _ := w.runs(); len(ids) != 9 {
 		t.Errorf("those that run are %q", ids)
 	}
 	w.create("b", Position{After: "back-again"})
 	w.create("c", Position{At: First})
 	w.create("d", Position{At: Last})
-	w.are("after, first and last", "c suspect-mail github replies-to-you more-spam a join answers back-again b d")
+	w.are("after, first and last", "c suspect-mail github blocked-senders replies-to-you more-spam a join answers back-again b d")
 
 	w.changes("c", Change{Position: &Position{After: "d"}})
 	w.changes("d", Change{Position: &Position{At: First}})
 	w.changes("b", Change{Position: &Position{Before: "a"}})
 	w.changes("join", Change{Position: &Position{At: Last}})
-	w.are("moved", "d suspect-mail github replies-to-you more-spam b a answers back-again c join")
+	w.are("moved", "d suspect-mail github blocked-senders replies-to-you more-spam b a answers back-again c join")
 
 	for name, c := range map[string]struct {
 		to Position
@@ -115,12 +115,12 @@ func TestWhereARuleGoes(t *testing.T) {
 	}
 	_, err := w.changer().Create(t.Context(), "k", Rule{ID: "you", When: Arrives, Name: "E", Steps: steps(t, `{}`)}, Position{Before: "z"})
 	refused(t, "all at once", err, Mistake{"/id", reserved}, Mistake{"/steps/0", malformed}, Mistake{"/position/before", notThere})
-	w.are("refused", "d suspect-mail github replies-to-you more-spam b a answers back-again c join")
+	w.are("refused", "d suspect-mail github blocked-senders replies-to-you more-spam b a answers back-again c join")
 }
 
 func TestChangingARule(t *testing.T) {
 	w := newWorld(t, dynamotest.Faults{})
-	before := starting()[4]
+	before := startingRule("join")
 	name, about, off, on := "Mine", "Why", false, true
 
 	w.changes("join", Change{Name: &before.Name, Enabled: &on, Steps: before.Steps, Position: &Position{Before: "answers"}})
@@ -132,8 +132,8 @@ func TestChangingARule(t *testing.T) {
 	if r.Name != name || r.Description != about || r.IsOn() || r.From.Edited {
 		t.Errorf("it is %+v", r)
 	}
-	w.are("changed", "suspect-mail github replies-to-you more-spam answers back-again join")
-	if ids, _ := w.runs(); slices.Contains(ids, "join") || len(ids) != 6 {
+	w.are("changed", "suspect-mail github blocked-senders replies-to-you more-spam answers back-again join")
+	if ids, _ := w.runs(); slices.Contains(ids, "join") || len(ids) != 7 {
 		t.Errorf("those that run are %q", ids)
 	}
 
@@ -159,11 +159,11 @@ func TestChangingARule(t *testing.T) {
 
 func TestDeletingRules(t *testing.T) {
 	w := newWorld(t, dynamotest.Faults{})
-	want := starting()[4]
+	want := startingRule("join")
 	if r, err := w.changer().Delete(t.Context(), "join"); err != nil || !reflect.DeepEqual(r, want) {
 		t.Errorf("it gives %+v, with the error %v", r, err)
 	}
-	w.are("one gone", "suspect-mail github replies-to-you more-spam answers back-again")
+	w.are("one gone", "suspect-mail github blocked-senders replies-to-you more-spam answers back-again")
 	if _, err := w.changer().Delete(t.Context(), "join"); !errors.Is(err, ErrNone) {
 		t.Errorf("the second time gives %v", err)
 	}
@@ -201,7 +201,7 @@ func TestARepeatedRequestForARule(t *testing.T) {
 	if err != nil || again.ID != first.ID || again.Problem != LabelDeleted {
 		t.Errorf("a repeat gives %+v, with the error %v", again, err)
 	}
-	w.are("a repeat", "suspect-mail github replies-to-you more-spam a answers back-again")
+	w.are("a repeat", "suspect-mail github blocked-senders replies-to-you more-spam a answers back-again")
 
 	if _, err := c.Create(t.Context(), "k", one, Position{At: Last}); !errors.Is(err, repeats.ErrKeyUsed) {
 		t.Errorf("the key with another position gives %v", err)
@@ -328,7 +328,7 @@ func TestTwoChangesAtOnce(t *testing.T) {
 	})
 	all.Wait()
 	ids := w.ids()
-	if len(ids) != 10 || slices.Contains(ids, "join") || len(w.stored()) != 13 {
+	if len(ids) != 11 || slices.Contains(ids, "join") || len(w.stored()) != 14 {
 		t.Errorf("the rules are %q", ids)
 	}
 }
@@ -377,6 +377,7 @@ func TestAChangeKeepsWhatItCannotRead(t *testing.T) {
 // What a change says to others is which rule, and nothing that a person wrote.
 func TestTheLogOfAChange(t *testing.T) {
 	w := newWorld(t, dynamotest.Faults{})
+	w.has()
 	w.create("a", Position{At: First})
 	key := rows.LogKey(account, "")
 	page, err := w.client.Query(t.Context(), &dynamodb.QueryInput{
@@ -402,7 +403,7 @@ func TestAFailedChange(t *testing.T) {
 
 // An account from before there were rules for when time comes has no such list. It gets the default one there as any other.
 func TestTheFirstRuleOfAListThatTheAccountHasNot(t *testing.T) {
-	itsTime := starting()[slices.IndexFunc(starting(), func(r Rule) bool { return r.ID == "its-time" })]
+	itsTime := startingRule("its-time")
 	for name, to := range map[string]Position{"first": {At: First}, "last": {At: Last}} {
 		w := newWorld(t, dynamotest.Faults{})
 		w.has(startingFor(Arrives)...)

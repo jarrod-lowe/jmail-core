@@ -17,6 +17,7 @@ import (
 var stepsOfEachRev = map[string][]string{
 	"suspect-mail":     {"7dbe6fb2e26e7896"},
 	"github":           {"40dc3f7d0c91f58c"},
+	"blocked-senders":  {"8cc39dd393972f67"},
 	"replies-to-you":   {"d737df5ce440817b"},
 	"more-spam":        {"7f79b6acb8827135"},
 	"join":             {"a62206c9517fa1ec"},
@@ -53,7 +54,8 @@ func joinTwo(t *testing.T) []Step {
 	t.Helper()
 	other := steps(t, asksMessage+`,`+ifIncoming)
 	release(t, func(all []rules.StartingRule) []rules.StartingRule {
-		all[4].Rev, all[4].Steps = 2, Rule{Steps: other}.engines().Steps
+		i := slices.IndexFunc(all, func(r rules.StartingRule) bool { return r.ID == "join" })
+		all[i].Rev, all[i].Steps = 2, Rule{Steps: other}.engines().Steps
 		return all
 	})
 	return other
@@ -98,7 +100,7 @@ func TestTakingANewVersion(t *testing.T) {
 	if *r.From != (From{"join", 2, false}) || !reflect.DeepEqual(r.Steps, other) {
 		t.Errorf("it is %+v, from %+v", r, r.From)
 	}
-	w.are("its place", "suspect-mail github replies-to-you more-spam join answers back-again")
+	w.are("its place", "suspect-mail github blocked-senders replies-to-you more-spam join answers back-again")
 	if got := w.listed("join"); !reflect.DeepEqual(got.From, r.From) {
 		t.Errorf("what is stored is from %+v", got.From)
 	}
@@ -114,7 +116,7 @@ func TestKeepingYourOwnSteps(t *testing.T) {
 		t.Errorf("it is %+v, from %+v", r, r.From)
 	}
 	// Steps that nobody edited, but that aren't the new ones, are edited too from then on.
-	w.changes("join", Change{Steps: starting()[4].Steps})
+	w.changes("join", Change{Steps: startingRule("join").Steps})
 	if from := *w.listed("join").From; from.Edited {
 		t.Errorf("with the steps of the new version, it is from %+v", from)
 	}
@@ -144,7 +146,7 @@ func TestPuttingAStartingRuleBack(t *testing.T) {
 	if r, err = w.changer().Create(t.Context(), "k", r, Position{Before: "answers"}); err != nil || r.From.Edited {
 		t.Errorf("it is %+v, with the error %v", r, err)
 	}
-	w.are("back", "suspect-mail github replies-to-you more-spam join answers back-again")
+	w.are("back", "suspect-mail github blocked-senders replies-to-you more-spam join answers back-again")
 
 	// A rule of the account's own could have its ID, so a copy can have another.
 	other := good(t, "join-2")
@@ -176,6 +178,11 @@ func TestARuleFromNowhere(t *testing.T) {
 	if n := len(w.stored()); n != 0 {
 		t.Errorf("there are %d rows", n)
 	}
+}
+
+// startingRule is one of the starting rules, as an account is given it.
+func startingRule(id string) Rule {
+	return starting()[slices.IndexFunc(starting(), func(r Rule) bool { return r.ID == id })]
 }
 
 // listed is one of the account's rules, as they are listed.

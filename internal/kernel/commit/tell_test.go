@@ -3,10 +3,12 @@ package commit
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -82,6 +84,47 @@ func TestTellsOfLabelsAndContactsWithNoThreads(t *testing.T) {
 	do(t, c, func(tx *Tx) { tx.Log(rows.Item{"labels": naming()["threads"], "contacts": naming()["threads"]}) })
 	if heard != 2 {
 		t.Errorf("the listeners heard %d times of a change to labels, one to contacts, and one to nothing", heard)
+	}
+}
+
+// A change to a thread can make a label too, and a message that names threads says nothing of labels.
+func TestTellsOfThreadsAndOfLabels(t *testing.T) {
+	server := answersWith(t, http.StatusOK, `{}`)
+	c, _ := committer(server)
+	var heard []string
+	c.listeners = listening(func(_ context.Context, _ string, threads []string) error {
+		heard = append(heard, strings.Join(threads, ",")+".")
+		return nil
+	})
+	do(t, c, func(tx *Tx) {
+		tx.AlsoChanged("lb_1")
+		for n := range 2 { // the second doesn't fit, so what it did doesn't count
+			fits, err := tx.Try(func() error {
+				if n == 1 {
+					tx.AlsoChanged("lb_2")
+					for i := range maxRows {
+						tx.PutUnread(item("big", strconv.Itoa(i)))
+					}
+				}
+				return nil
+			})
+			if err != nil || fits != (n == 0) {
+				t.Errorf("part %d fits is %v, with the error %v", n, fits, err)
+			}
+		}
+		tx.Log(naming("t1", "t2"))
+	})
+	if want := []string{"t1,t2.", "."}; !slices.Equal(heard, want) {
+		t.Errorf("the listeners heard %q", heard)
+	}
+	sent, err := json.Marshal(server.Requests()[len(server.Requests())-1].Body)
+	if err != nil || !strings.Contains(string(sent), `"labels":{"L":[{"S":"lb_1"}]}`) {
+		t.Errorf("the log doesn't name the label, and only that: %s", sent)
+	}
+
+	err = c.Do(t.Context(), func(_ context.Context, tx *Tx) error { tx.Log(naming("t1")); tx.AlsoChanged("lb_1"); return nil })
+	if err == nil {
+		t.Error("a label that comes after the log isn't refused")
 	}
 }
 

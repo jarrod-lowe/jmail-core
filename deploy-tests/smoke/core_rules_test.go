@@ -9,6 +9,8 @@ package smoke_test
 import (
 	"crypto/rand"
 	"net/http"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -161,4 +163,26 @@ func TestCoreRulesRunForWhatAMoveCrosses(t *testing.T) {
 			t.Errorf("the thread's number is %d, not 2", now)
 		}
 	}
+}
+
+// The made-up account can be from before this rule, and then takes it as any other would, which brings the label.
+func TestCoreRulesPutBlockedSendersInSpam(t *testing.T) {
+	beMember(t)
+	beType(t)
+	const id = "blocked-senders"
+	all := listDefaultRules(t).Lists[0].Rules
+	i := slices.IndexFunc(all, func(r map[string]any) bool { return r["id"] == id })
+	if i < 0 {
+		t.Fatal("there is no such default rule")
+	}
+	if !slices.Contains(ruleIDs(t), id) {
+		putBack(t, all[i], map[string]any{"at": "first"})
+	}
+	withoutOurContacts(t)
+	defer withoutOurContacts(t)
+	domain, sent, plain := strings.ToLower(rand.Text())+".example", time.Now().UTC(), map[string]any{"suspect": false}
+	isPlaced(t, arrivesFrom(t, "a@mail."+domain, "no", "made-up-"+rand.Text(), "", sent, plain).ThreadID, "inbox", "core", "")
+	label := all[i]["steps"].([]any)[2].(map[string]any)["if"].([]any)[2].([]any)[0].(map[string]any)["id"].(string)
+	is(t, "block a domain", createContact(t, madeup.Account, rand.Text(), ourContacts+"blocked", []string{label}, "@"+domain), http.StatusOK)
+	isPlaced(t, arrivesFrom(t, "a@mail."+domain, "no", "made-up-"+rand.Text(), "", sent, plain).ThreadID, "spam", id, "")
 }
