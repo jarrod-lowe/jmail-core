@@ -6,7 +6,8 @@
 //
 //	SEARCH_PROOF=all rdk-managed/pipeline/deploy-tests.sh test
 //
-// A question costs about what any search does, a thousandth of a US cent.
+// A question that is reranked costs 0.2 US cents, and all of them together about 12. Codes and addresses aren't, and cost a
+// thousandth of a cent.
 package smoke_test
 
 import (
@@ -16,6 +17,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -185,10 +187,11 @@ func scores(asked []proofCase, places []int) map[string]proofScore {
 	return by
 }
 
-// ask gives the place of each question's answer, and how long each search took.
+// ask gives the place of each question's answer, and how long each search took. It logs how many were reranked.
 func ask(t *testing.T, questions, all []proofCase) (places []int, took []time.Duration) {
 	t.Helper()
 	places, took = make([]int, len(questions)), make([]time.Duration, len(questions))
+	var toRerank, reranked atomic.Int32
 	var group errgroup.Group
 	group.SetLimit(proofAtOnce)
 	for i, c := range questions {
@@ -197,6 +200,12 @@ func ask(t *testing.T, questions, all []proofCase) (places []int, took []time.Du
 			got := search(t, c.question)
 			took[i] = time.Since(start)
 			places[i] = placeOf(c, all, got)
+			if got.Reranked != nil {
+				toRerank.Add(1)
+				if *got.Reranked {
+					reranked.Add(1)
+				}
+			}
 			return nil
 		})
 	}
@@ -204,6 +213,7 @@ func ask(t *testing.T, questions, all []proofCase) (places []int, took []time.Du
 	if t.Failed() {
 		t.FailNow()
 	}
+	t.Logf("of %d searches, %d were to be reranked, and %d were", len(questions), toRerank.Load(), reranked.Load())
 	return places, took
 }
 
@@ -244,7 +254,7 @@ func storeAll(t *testing.T, all []proofCase) {
 		t.Fatal(err)
 	}
 	// Messages can be indexed in any order, so each has to be there before any question counts. What it says finds it, whatever
-	// the scores will be.
+	// the scores will be. In quotes, as that isn't reranked, and so costs next to nothing.
 	left := all
 	for start := time.Now(); ; time.Sleep(4 * time.Second) {
 		beMember(t) // each round has up to 130 searches, and there is a limit on them in an hour
@@ -253,7 +263,7 @@ func storeAll(t *testing.T, all []proofCase) {
 		group.SetLimit(proofAtOnce)
 		for i, c := range left {
 			group.Go(func() error {
-				there[i] = search(t, c.subject+" "+c.text).hasAnywhere(c.message())
+				there[i] = search(t, `"`+c.subject+" "+c.text+`"`).hasAnywhere(c.message())
 				return nil
 			})
 		}
@@ -307,7 +317,7 @@ func TestCoreSearchProof(t *testing.T) {
 	for i, c := range all {
 		switch {
 		case places[i] > 0:
-		case c.kind == meaningKind && !c.always: // reranking is to make these better, so this only says how they do
+		case c.kind == meaningKind && !c.always: // nobody promises these, so this only says how they do
 			t.Logf("not found by meaning: %s", c.question)
 		default:
 			t.Errorf("not found, of the kind %s: %s", c.kind, c.question)

@@ -24,6 +24,8 @@ type Handler struct {
 	search string        // the name of the bucket with the search indexes
 	model  string        // the ARN of the profile for the model that makes vectors
 	region string        // where to ask that model
+	rerank string        // the ARN of the profile for the model that puts what a search found in order
+	oregon string        // where to ask that one, which is another Region
 	core   words.Phrases // core's own, in every language
 
 	channels  string                            // how the name of each channel of live updates starts
@@ -33,7 +35,7 @@ type Handler struct {
 // New runs once per cold start: read config here. An AWS client made here has no credentials, as the
 // function has none of its own: each method gets those of one account.
 //
-// It refuses to start without the names of the table, the buckets, the model and the live updates, so a function that answers
+// It refuses to start without the names of the table, the buckets, the models and the live updates, so a function that answers
 // has been given them.
 func New(_ context.Context) (*Handler, error) {
 	h := &Handler{listeners: listeners.New}
@@ -41,6 +43,7 @@ func New(_ context.Context) (*Handler, error) {
 	for name, value := range map[string]*string{
 		"MAIN_TABLE_NAME": &h.table, "FILES_BUCKET_NAME": &h.bucket, "SEARCH_VECTOR_BUCKET_NAME": &h.search,
 		"EMBED_PROFILE_ARN": &h.model, "EMBED_REGION": &h.region,
+		"RERANK_PROFILE_ARN": &h.rerank, "RERANK_REGION": &h.oregon,
 		"LIVE_CHANNELS": &h.channels, "LIVE_HOST": &host,
 	} {
 		if *value = os.Getenv(name); *value == "" {

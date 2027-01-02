@@ -253,7 +253,7 @@ func (s Search) among(ctx context.Context, text string, filter searchindex.Filte
 	if err != nil {
 		return Found{}, err
 	}
-	found.Threads, err = s.threads(ctx, messages[:min(len(messages), usual.messages)], wanted)
+	found.Threads, found.Reranked, err = s.threads(ctx, text, messages[:min(len(messages), usual.messages)], wanted)
 	return found, err
 }
 

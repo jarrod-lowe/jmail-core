@@ -41,7 +41,7 @@ const (
 	embedTime = 3 * time.Second
 )
 
-// How much a place in each list counts. The trial measured these, with reranking after them, which is still to come.
+// How much a place in each list counts. The trial measured these, with reranking after them.
 const (
 	wordsWeight   = 0.3
 	meaningWeight = 0.7
@@ -56,6 +56,8 @@ type Found struct {
 	BackTo time.Time
 	// Too many messages are in threads that fit, so threads that don't were dropped afterwards, and some that do may be missed.
 	Incomplete bool
+	// Whether the best messages are in the order of the second model, or nil if that wasn't asked.
+	Reranked *bool
 }
 
 // Thread is a thread that was found.
@@ -72,7 +74,10 @@ type Search struct {
 	Model   string // the ARN of the profile for the model that makes vectors
 	Rows    *dynamodb.Client
 	Models  *bedrockruntime.Client
-	Index   searchindex.Searcher
+	// The second model, which puts what was found in order, and its client, as it is in another Region.
+	RerankModel string
+	Reranker    *bedrockruntime.Client
+	Index       searchindex.Searcher
 }
 
 // Run looks for a text among the messages that fit a filter, whose times are whole seconds, in threads that are as wanted. With
@@ -103,7 +108,7 @@ func (s Search) find(ctx context.Context, text string, filter searchindex.Filter
 	if err != nil {
 		return Found{}, err
 	}
-	found.Threads, err = s.threads(ctx, messages[:min(len(messages), much.messages)], wanted)
+	found.Threads, found.Reranked, err = s.threads(ctx, text, messages[:min(len(messages), much.messages)], wanted)
 	return found, err
 }
 
@@ -201,52 +206,46 @@ func merge(words, meaning []searchindex.Found) []searchindex.Found {
 	return all
 }
 
-// threads gives the threads of messages, as they are now, each where its best message is. It leaves out what is gone, and what
-// isn't as wanted. The index knows of neither.
-func (s Search) threads(ctx context.Context, messages []searchindex.Found, wanted Wanted) ([]Thread, error) {
+// threads gives the threads of messages, as they are now, each where its best message is, and whether the messages were reranked.
+// It leaves out what is gone, and what isn't as wanted, before any of it is sent to the second model. The index knows of neither.
+func (s Search) threads(ctx context.Context, looked string, messages []searchindex.Found, wanted Wanted) ([]Thread, *bool, error) {
 	keys := make([]rows.Item, len(messages))
 	for i, m := range messages {
 		keys[i] = rows.MessageKey(s.Account, m.Message)
 	}
 	found, err := rows.ReadAll(ctx, s.Rows, s.Table, keys, []string{rows.PK, "thread"})
 	if err != nil {
-		return nil, fmt.Errorf("the messages that were found: %w", err)
+		return nil, nil, fmt.Errorf("the messages that were found: %w", err)
 	}
 	threadOf := map[string]string{}
+	var ids []string
 	for _, row := range found {
-		threadOf[strings.TrimPrefix(text(row[rows.PK]), rows.MessagePartition(s.Account, ""))] = text(row["thread"])
+		id := text(row["thread"])
+		threadOf[strings.TrimPrefix(text(row[rows.PK]), rows.MessagePartition(s.Account, ""))] = id
+		ids = append(ids, id)
 	}
+	slices.Sort(ids)
+	shown, err := s.shown(ctx, slices.Compact(ids), wanted)
+	if err != nil {
+		return nil, nil, err
+	}
+	messages = slices.DeleteFunc(slices.Clone(messages), func(m searchindex.Found) bool { return shown[threadOf[m.Message]].ID == "" })
+	messages, reranked := s.rerank(ctx, looked, messages)
 	var all []Thread
 	at := map[string]int{}
 	for _, m := range messages {
 		id := threadOf[m.Message]
-		if id == "" {
-			continue
-		}
 		i, had := at[id]
 		if !had {
 			i = len(all)
-			at[id], all = i, append(all, Thread{})
-			all[i].ID = id
+			at[id], all = i, append(all, Thread{Thread: shown[id]})
 		}
 		if t := &all[i]; len(t.Messages) < maxShown {
 			t.Messages = append(t.Messages, m.Message)
 		}
 		all[i].Words, all[i].Meaning = all[i].Words || m.Words, all[i].Meaning || m.Meaning
 	}
-	ids := make([]string, len(all))
-	for i, t := range all {
-		ids[i] = t.ID
-	}
-	shown, err := s.shown(ctx, ids, wanted)
-	if err != nil {
-		return nil, err
-	}
-	for i := range all {
-		all[i].Thread = shown[all[i].ID]
-	}
-	all = slices.DeleteFunc(all, func(t Thread) bool { return t.ID == "" })
-	return all[:min(len(all), maxThreads)], nil
+	return all[:min(len(all), maxThreads)], reranked, nil
 }
 
 // shown gives threads as they are now, by their ID. It leaves out what is gone, and what isn't as wanted.

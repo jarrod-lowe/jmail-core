@@ -273,7 +273,7 @@ neither matters. Events are listed in [TYPE-CONTRACT.md](TYPE-CONTRACT.md#3-even
   role. It then calls STS `GetScopedCredentials` (Sydney's endpoint) for credentials limited to one of those accounts: its DynamoDB
   keys, or [its folder of files](DATA-MODEL.md#names-in-files), which it can only read, or its vector index, which it can only
   search. Rows, files and the index take credentials of their own, so a call that needs no file can't reach one. All of `api`'s credentials,
-  those below too, may also ask the embedding model for a vector, which is no account's. They are cached until a minute before
+  those below too, may also ask the embedding model and the reranker in Oregon, which are no account's. They are cached until a minute before
   they expire. **Core's own code never has the role's credentials,** so a mistake in it can't reach an account that the
   caller isn't in. It guards against bugs, not against a compromised Lambda. Other credentials, the same for every caller,
   read what each type registered, for `startup` and `words`, and reach nothing else. A third kind can only read the rows of
@@ -409,8 +409,8 @@ proposed, except where they appear under [Decisions](#decisions-for-the-owner).
 | Sender and person filters | **Built for senders (6.8).** Exact counts come from that address's own rows, which carry each message's vector count |
 | Changeable fields in the vector index | None, `threadId` included. Core looks it up afterwards |
 | Where vector counts live | One row a day for each account, written in the intake commit |
-| Beyond the 50 reranked | Results 51 to 100 follow in merged order. Date sort means the newest among the top 100 |
-| Rerank timeout | 1 second, then the merged order |
+| Beyond the 50 reranked | **Built (6.11).** Results 51 to 100 follow in merged order. Date sort means the newest among the top 100 |
+| Rerank timeout | **Built (6.11).** 1 second, then the merged order |
 | Splitting words at dots and apostrophes | A text field for the parts of such words. It was to be the tenth, and [is the sixth](../SEARCH-DESIGN.md#full-text-fields) (2027-01-01) |
 | Summary length | Retry, then the backup |
 | Object sizes for storage classes | Still needs a sample of real mail. A setting, not a design choice |
