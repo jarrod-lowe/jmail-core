@@ -103,6 +103,14 @@ type Body struct {
 	Cut *bool `json:"cut,omitzero"`
 }
 
+// ChangeMessage200CacheControl is components.headers.NoStore.schema in the API's document.
+type ChangeMessage200CacheControl string
+
+// The values of ChangeMessage200CacheControl.
+const (
+	ChangeMessage200CacheControlNoStore ChangeMessage200CacheControl = "no-store"
+)
+
 // ChangedContactName is components.schemas.ChangedContactName in the API's document.
 //
 // Another name, as for a new contact. An empty one removes the name that there is
@@ -584,6 +592,10 @@ type Message struct {
 	// How many files it has in all
 	FileCount int64          `json:"fileCount"`
 	Content   MessageContent `json:"content"`
+	// Whether what it says can be changed, as somebody wrote it here
+	CanChange bool `json:"canChange"`
+	// When somebody last changed what it says, in UTC. Left out if nobody did
+	EditedAt *time.Time `json:"editedAt,omitzero"`
 }
 
 // MessageAbout is components.schemas.MessageAbout in the API's document.
@@ -617,6 +629,15 @@ const (
 	MessageAboutStateWaiting MessageAboutState = "waiting"
 	MessageAboutStateNone    MessageAboutState = "none"
 )
+
+// MessageChange is components.schemas.MessageChange in the API's document.
+//
+// What a message is to say
+type MessageChange struct {
+	// The version of its content that the person started from
+	Version string        `json:"version"`
+	Fields  WrittenFields `json:"fields"`
+}
 
 // MessageContent is components.schemas.MessageContent in the API's document.
 //
@@ -1296,8 +1317,10 @@ type RuleWritten struct {
 // The message that was saved, and where
 type SavedMessage struct {
 	// Its ID
-	MessageId string       `json:"messageId"`
-	Thread    ListedThread `json:"thread"`
+	MessageId string `json:"messageId"`
+	// The version of its content that this request made. Changing it starts from that. Somebody may have changed it since
+	Version string       `json:"version"`
+	Thread  ListedThread `json:"thread"`
 }
 
 // Search200CacheControl is components.headers.NoStore.schema in the API's document.

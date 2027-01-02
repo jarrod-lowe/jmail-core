@@ -104,7 +104,10 @@ func shown(m threads.Message) api.Message {
 		DeliveredTo: append([]string{}, m.DeliveredTo...), Seen: m.Seen, SenderVerified: api.MessageSenderVerified(m.SenderVerified),
 		SenderKind: api.SenderKind(m.SenderKind), About: aboutOf(m.About),
 		Suspect: m.Suspect, Truncated: m.Truncated, Lossy: m.Lossy, Files: make([]api.MessageFile, len(m.Files)),
-		FileCount: m.FileCount, Content: api.MessageContent{Version: m.Version()},
+		FileCount: m.FileCount, Content: api.MessageContent{Version: m.Version()}, CanChange: m.CanChange,
+	}
+	if !m.EditedAt.IsZero() {
+		message.EditedAt = &m.EditedAt
 	}
 	for i, p := range m.Participants {
 		message.Participants[i] = api.MessageParticipant{

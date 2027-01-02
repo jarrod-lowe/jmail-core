@@ -23,9 +23,13 @@ import (
 	"github.com/jarrod-lowe/jmail-core/rdk-managed/queue"
 )
 
-const messageStored = "message.stored"
+// The events of a message that is new or says something else now.
+const (
+	messageStored  = "message.stored"
+	messageChanged = "message.changed"
+)
 
-// Index handles one commit that stored a message: it puts that in the account's search index, which it makes if there is none,
+// Index handles one commit that stored or changed a message: it puts that in the account's search index, which it makes if there is none,
 // and marks it as indexed. If anything fails, the event comes again, and all of it is done again. That costs a little, and
 // does no harm, as the same message always has the same vectors.
 //
@@ -37,11 +41,11 @@ func (h *Handler) Index(ctx context.Context, m queue.Message[Happened], caller l
 	}
 	var stored []string
 	for _, event := range m.Body.Events {
-		if event.Name != messageStored {
+		if event.Name != messageStored && event.Name != messageChanged {
 			continue // it is for others
 		}
 		if event.MessageID == "" {
-			return errors.New("the event doesn't say which message was stored")
+			return errors.New("the event doesn't say which message it is about")
 		}
 		stored = append(stored, event.MessageID)
 	}
@@ -99,20 +103,47 @@ func (h *Handler) open(ctx context.Context, id string, caller limits.Limits) (*a
 	return a, nil
 }
 
-func (a *account) add(ctx context.Context, message string, log *slog.Logger) error {
-	done, err := searchindex.Marked(ctx, a.messages, a.table, a.id, message, a.index)
-	if err != nil {
-		return err
+// add puts a message in the index as it is now. Two can do this at once with two versions of it. Whoever finds that it changed
+// meanwhile does it again, so the last to finish leaves what it says now.
+func (a *account) add(ctx context.Context, id string, log *slog.Logger) error {
+	for again := false; ; again = true {
+		message, err := threads.ReadMessage(ctx, a.messages, a.table, a.id, id)
+		if errors.Is(err, threads.ErrNotFound) { // trying again wouldn't bring it back
+			log.InfoContext(ctx, "a message to index is gone")
+			return nil
+		}
+		if err != nil {
+			return without("read a message", err)
+		}
+		if !again { // else the mark can be of another that did this, whose vectors were just replaced with older ones
+			done, err := searchindex.Marked(ctx, a.messages, a.table, a.id, id, message.Version(), !message.EditedAt.IsZero(), a.index)
+			if err != nil {
+				return err
+			}
+			if done { // and paid for
+				log.InfoContext(ctx, "a message is indexed already")
+				return nil
+			}
+		}
+		if err := a.addVersion(ctx, message, log); err != nil {
+			return err
+		}
+		if !message.CanChange {
+			return nil
+		}
+		now, err := threads.ReadMessage(ctx, a.messages, a.table, a.id, id)
+		if errors.Is(err, threads.ErrNotFound) || err == nil && now.Version() == message.Version() {
+			return nil
+		}
+		if err != nil {
+			return without("read a message again", err)
+		}
 	}
-	if done { // and paid for
-		log.InfoContext(ctx, "a message is indexed already")
-		return nil
-	}
+}
+
+// addVersion puts one version of a message in the index, and removes what another left there.
+func (a *account) addVersion(ctx context.Context, message threads.Message, log *slog.Logger) error {
 	envelope, kind, content, err := a.read(ctx, message)
-	if errors.Is(err, threads.ErrNotFound) { // trying again wouldn't bring it back
-		log.InfoContext(ctx, "a message to index is gone")
-		return nil
-	}
 	if err != nil {
 		return err
 	}
@@ -126,12 +157,19 @@ func (a *account) add(ctx context.Context, message string, log *slog.Logger) err
 		return err
 	}
 	if err := searchindex.Put(ctx, a.vectors, a.indexes, a.id, a.language, searchindex.Message{
-		ID: message, Type: kind, At: envelope.SortAt, Participants: envelope.Participants,
+		ID: message.ID, Type: kind, At: envelope.SortAt, Participants: envelope.Participants,
 		Subject: content.Text.Subject, Text: content.Text.Full,
 	}, of, vectors.Of); err != nil {
 		return err
 	}
-	if err := searchindex.Mark(ctx, a.messages, a.table, a.id, message, a.index, len(of), time.Now()); err != nil {
+	if !message.EditedAt.IsZero() {
+		if err := searchindex.Remove(ctx, a.vectors, a.indexes, a.id, message.ID, chunks.Others(of, message.Vectors)); err != nil {
+			return err
+		}
+	}
+	if err := searchindex.Mark(
+		ctx, a.messages, a.table, a.id, message.ID, message.Version(), a.index, len(of), time.Now(),
+	); err != nil {
 		return err
 	}
 	log.InfoContext(ctx, "indexed a message", "vectors", len(of), "tokens", vectors.Tokens)
@@ -139,12 +177,10 @@ func (a *account) add(ctx context.Context, message string, log *slog.Logger) err
 }
 
 // read gives the whole envelope, as the message's row has only the first of many recipients.
-func (a *account) read(ctx context.Context, id string) (envelope contract.Envelope, kind string, content contract.Content, err error) {
-	message, err := threads.ReadMessage(ctx, a.messages, a.table, a.id, id)
-	if err != nil {
-		return envelope, "", content, without("read a message", err)
-	}
-	if kind, envelope, err = intake.StoredEnvelope(ctx, a.files, a.bucket, a.id, id, message.Envelope); err != nil {
+func (a *account) read(
+	ctx context.Context, message threads.Message,
+) (envelope contract.Envelope, kind string, content contract.Content, err error) {
+	if kind, envelope, err = intake.StoredEnvelope(ctx, a.files, a.bucket, a.id, message.ID, message.Envelope); err != nil {
 		return envelope, "", content, err
 	}
 	content, err = threads.ReadContent(ctx, a.files, a.bucket, a.id, message)

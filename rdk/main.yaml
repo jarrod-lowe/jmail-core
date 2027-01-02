@@ -14,3 +14,13 @@ connections:
         commit: ${new.commit}
         correlationId: ${new.correlationId}
         events: ${new.events}
+    - event: message-changed # somebody changed what it says
+      filter:
+        new:
+          PK: [{ ends_with: "#LOG" }]
+          eventNames: [{ has_item: message.changed }]
+      reshape:
+        account: ${new.account}
+        commit: ${new.commit}
+        correlationId: ${new.correlationId}
+        events: ${new.events}

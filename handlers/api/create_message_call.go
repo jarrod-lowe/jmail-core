@@ -75,15 +75,9 @@ func (h *Handler) createMessage(ctx context.Context, request api.CreateMessageRe
 		return api.SavedMessage{}, err
 	}
 	written := writtenIn(request.Body.Fields)
-	writing := intake.Writing{Key: request.IdempotencyKey, User: user.ID, Subject: written.SubjectText()}
-	if written.Text != nil {
-		writing.Text = written.Text.Value
-	}
+	writing := writingOf(request.IdempotencyKey, user.ID, manifest, written)
 	if request.Body.WantedThread != nil {
 		writing.WantedThread = *request.Body.WantedThread
-	}
-	if wrong := wrongIn(manifest, written); len(wrong) > 0 {
-		writing.Refusal = &notWritten{wrong}
 	}
 	manifest.Type = request.Body.Type // for a repeat of a request from when it was there
 	stored, err := intake.New(config, adding, h.table, h.bucket, request.Acct).Save(ctx, h.listeners(config), manifest, writing)
@@ -94,7 +88,19 @@ func (h *Handler) createMessage(ctx context.Context, request api.CreateMessageRe
 	if err != nil {
 		return api.SavedMessage{}, err
 	}
-	return api.SavedMessage{MessageId: stored.MessageID, Thread: listed(thread)}, nil
+	return api.SavedMessage{MessageId: stored.MessageID, Version: stored.Version, Thread: listed(thread)}, nil
+}
+
+// writingOf is what a user wrote for a message of a type, with why it can't be one, if it can't.
+func writingOf(key, user string, of contract.Manifest, written creating.Written) intake.Writing {
+	writing := intake.Writing{Key: key, User: user, Subject: written.SubjectText()}
+	if written.Text != nil {
+		writing.Text = written.Text.Value
+	}
+	if wrong := wrongIn(of, written); len(wrong) > 0 {
+		writing.Refusal = &notWritten{wrong}
+	}
+	return writing
 }
 
 // notWritten is the error for a message that can't be saved as it was sent.
@@ -129,7 +135,7 @@ func wrongIn(of contract.Manifest, written creating.Written) []creating.Mistake 
 	return written.Check(of.Compose)
 }
 
-// messageProblem is the answer to a message that wasn't saved for a reason that the client can do something about. For any other
+// messageProblem is the answer to a message that wasn't saved or changed for a reason that the client can do something about. For any other
 // the status is 0.
 func messageProblem(err error) (status int, body api.Error) {
 	if wrong, ok := errors.AsType[*notWritten](err); ok {
@@ -142,8 +148,12 @@ func messageProblem(err error) (status int, body api.Error) {
 	switch {
 	case errors.Is(err, users.ErrNobody):
 		return http.StatusForbidden, forbidden()
-	case errors.Is(err, limits.ErrRefused), errors.Is(err, intake.ErrGone):
+	case errors.Is(err, limits.ErrRefused), errors.Is(err, intake.ErrGone), errors.Is(err, intake.ErrNotThere):
 		return http.StatusNotFound, notFound()
+	case errors.Is(err, intake.ErrNotWritten):
+		return http.StatusBadRequest, invalid([]api.ErrorField{{In: api.ErrorFieldInPath, Name: "message"}})
+	case errors.Is(err, intake.ErrNewer):
+		return http.StatusConflict, conflict(api.ErrorField{In: api.ErrorFieldInBody, Name: "/version"})
 	case errors.Is(err, repeats.ErrKeyUsed):
 		return http.StatusConflict, conflict(api.ErrorField{In: api.ErrorFieldInHeader, Name: "Idempotency-Key"})
 	case errors.Is(err, commit.ErrConflict):

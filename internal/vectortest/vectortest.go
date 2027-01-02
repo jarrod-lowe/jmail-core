@@ -180,6 +180,19 @@ func (v *Vectors) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		default:
 			reply(w, Object{})
 		}
+	case "DeleteVectors": // AWS says nothing of a key that isn't there
+		var asked struct{ Keys []string }
+		switch {
+		case index == nil:
+			refuse(w, "NotFoundException")
+		case !again(request.Body, &asked) || len(asked.Keys) == 0 || len(asked.Keys) > maxAtOnce:
+			refuse(w, "ValidationException")
+		default:
+			for _, key := range asked.Keys {
+				delete(v.stored[request.Index()], key)
+			}
+			reply(w, Object{})
+		}
 	case "GetIndex", "QueryVectors", "GetVectors":
 		switch {
 		case index == nil:

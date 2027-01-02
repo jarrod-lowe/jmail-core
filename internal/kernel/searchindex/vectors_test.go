@@ -192,6 +192,28 @@ func TestTheTextComesLast(t *testing.T) {
 	}
 }
 
+func TestRemove(t *testing.T) {
+	fake, _ := put(t, "en", message(), 600)
+	client := s3vectors.NewFromConfig(fake.Config())
+	var old []string
+	for i := 1; i < 700; i++ { // the last 100 aren't there
+		old = append(old, fmt.Sprint(i))
+	}
+	if err := Remove(t.Context(), client, "made-up-bucket", "a1", "m1", old); err != nil {
+		t.Fatal(err)
+	}
+	if left := slices.Sorted(maps.Keys(fake.Stored("a1-v1"))); !slices.Equal(left, []string{"m1#0", "m1#subject"}) {
+		t.Errorf("there are still %q", left)
+	}
+	asked := fake.Asked("DeleteVectors")
+	if err := Remove(t.Context(), client, "made-up-bucket", "a1", "m1", nil); err != nil || asked != 2 || fake.Asked("DeleteVectors") != asked {
+		t.Errorf("it asked %d times, and for nothing it gives %v", asked, err)
+	}
+	if err := Remove(t.Context(), client, "made-up-bucket", "a2", "m1", old); err == nil || !strings.Contains(err.Error(), "NotFoundException") {
+		t.Errorf("without an index, the error is %v", err)
+	}
+}
+
 func TestAWSRefusesTheVectors(t *testing.T) {
 	fake := vectortest.New(t)
 	of, vectors := keys(1)

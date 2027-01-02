@@ -16,7 +16,7 @@ import (
 // Calls is what the Handler in handlers/enrich has to have: a method for each queue. An
 // error means that the message failed, and nil that it is done.
 type Calls interface {
-	// Index handles one message of the queue index: Messages that were stored, waiting to be made ready for search
+	// Index handles one message of the queue index: Messages that were stored or changed, waiting to be made ready for search
 	Index(ctx context.Context, m queue.Message[userhandler.Happened], caller limits.Limits) error
 }
 

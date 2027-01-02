@@ -342,6 +342,33 @@ func New(calls Calls, reader *limits.Reader[events.APIGatewayV2HTTPRequest]) (*h
 				return reply.replyCreateMessage(), nil
 			},
 		},
+		"PATCH /v1/accounts/{acct}/messages/{message}": {
+			Name:  "changeMessage",
+			Auth:  httpapi.Token,
+			Scope: "jmail-core/api",
+			Parameters: []httpapi.Parameter{
+				{Name: "acct", In: "path", Field: "Acct"},
+				{Name: "message", In: "path", Field: "Message"},
+				{Name: "Idempotency-Key", In: "header", Field: "IdempotencyKey"},
+			},
+			Body:    &httpapi.Body{ContentType: "application/json", MaxBytes: 1470588},
+			Request: "request.ChangeMessage",
+			Call: func(ctx context.Context, in *httpapi.Input) (httpapi.Reply, error) {
+				var request ChangeMessageRequest
+				if err := in.Decode(&request); err != nil {
+					return httpapi.Reply{}, err
+				}
+				request.Caller = in.Login
+				reply, err := calls.ChangeMessage(ctx, request, in.Limits.(limits.Limits))
+				if err != nil {
+					return httpapi.Reply{}, err
+				}
+				if reply == nil {
+					return httpapi.Reply{}, errors.New("the method returned neither a reply nor an error")
+				}
+				return reply.replyChangeMessage(), nil
+			},
+		},
 		"GET /v1/accounts/{acct}/messages/{message}/content/{version}": {
 			Name:  "getContent",
 			Auth:  httpapi.Token,

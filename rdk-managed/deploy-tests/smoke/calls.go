@@ -24,7 +24,7 @@ func Core(t testing.TB) CoreClient {
 }
 
 // LoggedInAs is a client that sends a token of the test login with each call that takes one:
-// PutBrowserRows CheckLimits PutMadeUpRows ListContacts CreateContact DeleteContact ChangeContact FindContact LinkFiles ListLabels CreateLabel DeleteLabel RenameLabel RestoreLabel CreateMessage GetContent ModifyMessages ListRules CreateRule DeleteRule ChangeRule Search ListThreads GetThread ModifyThreads ListDefaultRules ListRuleParts Startup Words. It signs any others.
+// PutBrowserRows CheckLimits PutMadeUpRows ListContacts CreateContact DeleteContact ChangeContact FindContact LinkFiles ListLabels CreateLabel DeleteLabel RenameLabel RestoreLabel CreateMessage ChangeMessage GetContent ModifyMessages ListRules CreateRule DeleteRule ChangeRule Search ListThreads GetThread ModifyThreads ListDefaultRules ListRuleParts Startup Words. It signs any others.
 func (c CoreClient) LoggedInAs(login deploytest.Login) CoreClient {
 	return CoreClient{c.client.LoggedInAs(login)}
 }
@@ -643,7 +643,7 @@ type CoreCreateMessageRequest struct {
 // message asks for. The answer has the thread that it is in. If the thread that it asks for is gone, it is saved in another.
 //
 // A repeat with the same `Idempotency-Key` saves no other message, and gives the one that was saved, with its thread as it is
-// then. If that is gone since, it gets a 404. After an error in the 500s, or no answer, the message may have been saved: send
+// then, and the `version` that it was saved with. If that is gone since, it gets a 404. After an error in the 500s, or no answer, the message may have been saved: send
 // it again with the same key.
 //
 // A 400 names each thing that is wrong, and `why` says what: `/type` is `notThere`, or has `noForm`, or is `notYet` possible.
@@ -658,6 +658,49 @@ func (c CoreClient) CreateMessage(request CoreCreateMessageRequest) *deploytest.
 		Path:   "/v1/accounts/{acct}/messages",
 		Variables: map[string]string{
 			"acct": request.Acct,
+		},
+		Query:       request.Query,
+		Header:      request.Header,
+		Login:       true,
+		Body:        request.Body,
+		ContentType: "application/json",
+	})
+}
+
+// CoreChangeMessageRequest is a request for changeMessage.
+type CoreChangeMessageRequest struct {
+	Acct    string // {acct} in the path
+	Message string // {message} in the path
+	Query   url.Values
+	Header  http.Header
+	// Body is sent as it is if it is a []byte, and in JSON if it is anything else but nil.
+	Body any
+}
+
+// ChangeMessage sends PATCH /v1/accounts/{acct}/messages/{message}. The call takes a login token of people with the scope api: see LoggedInAs.
+//
+// Only for a message with `canChange`, such as a note. `fields` has all that it is to say, as for a new one, and not only what
+// is different. The message keeps its time and its thread, and gets an `editedAt`. If it says just that already, nothing
+// changes.
+//
+// `version` is the version of its content that the person started from. If it has another by now, as somebody changed it on
+// another device, nothing is saved over that, and the answer is a 409 that names `/version`.
+//
+// A repeat with the same `Idempotency-Key` changes nothing, and gives the same `version` as the first time, with the thread as
+// it is then. After an error in the 500s, or no answer, the message may have been changed: send it again with the same key.
+//
+// A 400 names each thing that is wrong, as for a new message, where `/type` is the message's type. One that names `message` in the path is for a message that
+// nobody wrote here, which can't be changed. A 409 that names `Idempotency-Key` means that the key was used for another
+// request. A 409 with no `fields` means that other changes kept getting in the way, and nothing was changed: try again. A
+// message that isn't there gets a 404, and so does an account that isn't the caller's.
+func (c CoreClient) ChangeMessage(request CoreChangeMessageRequest) *deploytest.Reply {
+	return c.client.Send(deploytest.Request{
+		Call:   "changeMessage",
+		Method: "PATCH",
+		Path:   "/v1/accounts/{acct}/messages/{message}",
+		Variables: map[string]string{
+			"acct":    request.Acct,
+			"message": request.Message,
 		},
 		Query:       request.Query,
 		Header:      request.Header,

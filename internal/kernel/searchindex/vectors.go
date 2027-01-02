@@ -5,6 +5,7 @@ import (
 	"encoding/json/v2"
 	"fmt"
 	"maps"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -91,6 +92,24 @@ func Put(
 			return fmt.Errorf("store the vectors of a message: %w", codeOf(err))
 		}
 		all = all[n:]
+	}
+	return nil
+}
+
+// deleteAtOnce is how many vectors AWS deletes in one request.
+const deleteAtOnce = 500
+
+// Remove removes the vectors of a message that have the keys of these chunks, as far as there are any.
+func Remove(ctx context.Context, client *s3vectors.Client, bucket, account, message string, chunks []string) error {
+	name := Name(account)
+	for some := range slices.Chunk(chunks, deleteAtOnce) {
+		keys := make([]string, len(some))
+		for i, chunk := range some {
+			keys[i] = message + "#" + chunk
+		}
+		if _, err := client.DeleteVectors(ctx, &s3vectors.DeleteVectorsInput{VectorBucketName: &bucket, IndexName: &name, Keys: keys}); err != nil {
+			return fmt.Errorf("remove vectors of a message: %w", codeOf(err))
+		}
 	}
 	return nil
 }

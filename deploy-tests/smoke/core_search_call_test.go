@@ -88,20 +88,24 @@ func (r searchResults) has(stored typekit.Stored) bool {
 	return false
 }
 
-// The word is a new one each time, as the account has the messages of earlier runs too. It has no digit, which would make
-// a code of it.
+// aWord is a new one each time, as the account has the messages of earlier runs too. It has no digit, which would make a code of
+// it.
+func aWord() string {
+	return strings.Map(func(r rune) rune {
+		if r >= '0' && r <= '9' {
+			return r - '0' + 'a'
+		}
+		return r
+	}, strings.ToLower(rand.Text()))
+}
+
 func TestCoreSearchFindsANewMessage(t *testing.T) {
 	beMember(t)
 	client := typekitClient(t)
 	if err := client.Register(t.Context(), madeuptype.Manifest(madeuptype.Sample)); err != nil {
 		t.Fatal(err)
 	}
-	word := strings.Map(func(r rune) rune {
-		if r >= '0' && r <= '9' {
-			return r - '0' + 'a'
-		}
-		return r
-	}, strings.ToLower(rand.Text()))
+	word := aWord()
 	text := "Made up. The " + word + " is under the bridge."
 	stored, err := client.Store(t.Context(), madeup.Account, typekit.Message{
 		Envelope: contract.Envelope{

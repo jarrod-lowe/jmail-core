@@ -20,6 +20,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/jarrod-lowe/jmail-core/contract"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/files"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/intake"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/lists"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/unseen"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
@@ -57,7 +58,10 @@ type Message struct {
 	Suspect, Truncated, Lossy bool
 	Files                     []File // the first of them
 	FileCount                 int64
-	Envelope                  string // what the file with its whole envelope is called, for intake.StoredEnvelope
+	EditedAt                  time.Time // when somebody last changed what it says, or zero
+	CanChange                 bool      // whether a person can change what it says
+	Vectors                   int64     // how many the search index can have of it, as the version that had the most of them
+	Envelope                  string    // what the file with its whole envelope is called, for intake.StoredEnvelope
 	content                   File
 	position                  string
 }
@@ -80,6 +84,7 @@ type File struct {
 var shown = []string{
 	rows.PK, "type", "thread", "direction", "sortAt", "title", "participants", "participantCount", "deliveredTo",
 	"senderVerified", "senderKind", "about", "variables", "hints", "files", "fileCount", "content", "envelope",
+	"audience", "saves", "editedAt", "vectors",
 }
 
 // ownParts are the parts of a thread's row that Read needs, each once, as DynamoDB takes no name twice.
@@ -259,6 +264,10 @@ func show(id string, row rows.Item) (Message, error) {
 	}
 	if m.content.ID == "" || m.content.hash == "" {
 		return Message{}, errors.New("a message's row has no content")
+	}
+	m.CanChange, m.Vectors = intake.WrittenHere(row), number(row["vectors"])
+	if edited, err := time.Parse(time.RFC3339Nano, text(row["editedAt"])); err == nil {
+		m.EditedAt = edited.UTC()
 	}
 	m.SenderKind, m.About = lists.Sender(&types.AttributeValueMemberM{Value: row})
 	for _, value := range list(row["participants"]) {

@@ -61,6 +61,9 @@ func TestCreateMessage(t *testing.T) {
 	mail := w.Store(saying("Hello", ""), nil)
 	in := savedMessage(t, w, "k1", aNote("Ring the plumber", mail.ThreadID))
 	read := threadOf(t, w, mail.ThreadID, "content=auto")
+	if note := read.Messages[0]; in.Version != note.Content.Version || !note.CanChange || note.EditedAt != nil || read.Messages[1].CanChange {
+		t.Errorf("of the version %q, the messages are %+v", in.Version, read.Messages)
+	}
 	if in.Thread.Id != mail.ThreadID || in.Thread.Rev != read.Thread.Rev || in.Thread.Count != 2 || len(read.Messages) != 2 {
 		t.Fatalf("the reply has the thread %+v, and that is %+v", in.Thread, read.Thread)
 	}
@@ -68,7 +71,7 @@ func TestCreateMessage(t *testing.T) {
 		note.Content.Body.Text != "Ring the plumber" {
 		t.Errorf("the note is %+v", note)
 	}
-	if again := savedMessage(t, w, "k1", aNote("Ring the plumber", mail.ThreadID)); again.MessageId != in.MessageId || again.Thread.Rev != in.Thread.Rev {
+	if again := savedMessage(t, w, "k1", aNote("Ring the plumber", mail.ThreadID)); again.MessageId != in.MessageId || again.Version != in.Version || again.Thread.Rev != in.Thread.Rev {
 		t.Errorf("a repeat gives %+v, and not %+v", again, in)
 	}
 
