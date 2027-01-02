@@ -548,6 +548,11 @@
       ],
       "type": "object"
     },
+    "schema.AddressFormat": {
+      "maxLength": 32,
+      "pattern": "^[a-z][a-z0-9-]{0,31}$",
+      "type": "string"
+    },
     "schema.AddressValue": {
       "maxLength": 1000,
       "minLength": 1,
@@ -584,6 +589,103 @@
       "required": [
         "messageId",
         "threadId"
+      ],
+      "type": "object"
+    },
+    "schema.Compose": {
+      "additionalProperties": false,
+      "properties": {
+        "addressFormats": {
+          "additionalProperties": {
+            "$ref": "#/$defs/schema.AddressFormat"
+          },
+          "maxProperties": 20,
+          "type": "object"
+        },
+        "attachments": {
+          "type": "boolean"
+        },
+        "fields": {
+          "items": {
+            "$ref": "#/$defs/schema.ComposeField"
+          },
+          "maxItems": 20,
+          "type": "array"
+        },
+        "finish": {
+          "enum": [
+            "save",
+            "send"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "finish",
+        "fields"
+      ],
+      "type": "object"
+    },
+    "schema.ComposeField": {
+      "additionalProperties": false,
+      "properties": {
+        "addressKinds": {
+          "items": {
+            "maxLength": 32,
+            "pattern": "^[a-z][a-zA-Z0-9]{0,31}$",
+            "type": "string"
+          },
+          "maxItems": 20,
+          "type": "array"
+        },
+        "field": {
+          "enum": [
+            "to",
+            "cc",
+            "bcc",
+            "subject",
+            "text"
+          ],
+          "type": "string"
+        },
+        "formats": {
+          "items": {
+            "enum": [
+              "text/plain",
+              "text/html"
+            ],
+            "type": "string"
+          },
+          "maxItems": 20,
+          "type": "array"
+        },
+        "kind": {
+          "enum": [
+            "line",
+            "text",
+            "addresses"
+          ],
+          "type": "string"
+        },
+        "maxItems": {
+          "$ref": "#/$defs/int64",
+          "maximum": 1000,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "maxLength": {
+          "$ref": "#/$defs/int64",
+          "maximum": 50000,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "required": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "field",
+        "kind"
       ],
       "type": "object"
     },
@@ -854,6 +956,9 @@
             "account"
           ],
           "type": "string"
+        },
+        "compose": {
+          "$ref": "#/$defs/schema.Compose"
         },
         "contractVersion": {
           "$ref": "#/$defs/int64",

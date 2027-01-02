@@ -128,6 +128,10 @@ func registerAndChange(t *testing.T, client *typekit.Client) {
 		t.Error("it stored a message of a type that isn't registered")
 	}
 	m := madeuptype.Manifest("sample")
+	m.Compose = nil // a private type can't send
+	for _, name := range []string{contract.PhraseCreate, contract.PhraseFinish, contract.PhraseAddressKind("madeup")} {
+		delete(m.Words["en"], name)
+	}
 	m.Audience = contract.AudienceAccount
 	if err := client.Register(t.Context(), m); err != nil {
 		t.Error(err)

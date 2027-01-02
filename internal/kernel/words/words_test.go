@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/jarrod-lowe/jmail-core/contract"
+	"github.com/jarrod-lowe/jmail-core/internal/kernel/creating"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/labels"
 )
 
@@ -38,7 +39,7 @@ func TestCoresOwnPhrases(t *testing.T) {
 }
 
 // A client looks these up by the codes that the API's document has, which rdk makes the file from, and by those of the
-// labels.
+// labels, the fields of a form, and the reasons that a type can't be created.
 func TestEveryCodeHasAPhrase(t *testing.T) {
 	raw, err := os.ReadFile("../../../rdk-managed/api/api/schemas.json")
 	if err != nil {
@@ -68,10 +69,19 @@ func TestEveryCodeHasAPhrase(t *testing.T) {
 			tabs = append(tabs, l.Tab)
 		}
 	}
+	var fields, reasons []string
+	for _, name := range contract.FieldNames() {
+		fields = append(fields, string(name))
+	}
+	for _, why := range creating.Reasons() {
+		reasons = append(reasons, string(why))
+	}
 	for prefix, codes := range map[string][]string{
 		"error.": schemas.Defs.Error.Properties.Error.Properties.Kind.Enum,
 		"label.": ids,
 		"tab.":   tabs,
+		"field.": fields,
+		"why.":   reasons,
 	} {
 		if len(codes) == 0 {
 			t.Errorf("no code for %s was found", prefix)

@@ -79,15 +79,17 @@ func TestCorePutManifestKeepsTheLastGoodOne(t *testing.T) {
 	good := madeuptype.Manifest(strictType)
 	register(t, strictType, good)
 
-	noWords, changed := good, good
+	noWords, changed, private := good, good, madeuptype.Manifest(madeuptype.Sample)
 	noWords.Words = map[string]map[string]string{"en": {contract.PhraseName: "Made up"}}
 	changed.Audience = contract.AudienceAccount
+	private.Type, private.Audience = strictType, contract.AudienceAccount
 	for name, tc := range map[string]struct {
 		manifest    any
 		status      int
 		kind, place string
 	}{
 		"half of the words":  {noWords, http.StatusBadRequest, "invalidRequest", "/words/en"},
+		"private, and sends": {private, http.StatusBadRequest, "invalidRequest", "/compose/finish"},
 		"another's manifest": {madeuptype.Manifest(madeUpType), http.StatusBadRequest, "invalidRequest", "/type"},
 		"a changed audience": {changed, http.StatusConflict, "conflict", "/audience"},
 	} {

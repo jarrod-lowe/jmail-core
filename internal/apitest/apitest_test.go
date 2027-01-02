@@ -27,7 +27,7 @@ func TestCheckFindsWhatIsWrong(t *testing.T) {
 		reply     Reply
 		want      string // in what is found, or nothing if the reply is right
 	}{
-		"right":                        {startup, Reply{Status: 200, ContentType: jsonType, Body: `{"accounts":[{"id":"a1","name":"Made up","language":"en","timeZone":"Pacific/Auckland","dayStartsAt":7,"liveChannel":"/made-up/changes/a1","counts":[],"totals":{"inbox":{"total":0,"unread":0}},"inbox":{"threads":[],"more":false},"labels":[]}]` + rest}, ""},
+		"right":                        {startup, Reply{Status: 200, ContentType: jsonType, Body: `{"accounts":[{"id":"a1","name":"Made up","language":"en","timeZone":"Pacific/Auckland","dayStartsAt":7,"liveChannel":"/made-up/changes/a1","counts":[],"totals":{"inbox":{"total":0,"unread":0}},"inbox":{"threads":[],"more":false},"labels":[],"types":[]}]` + rest}, ""},
 		"right, with nothing left out": {resolve, Reply{Status: 200, ContentType: jsonType, Body: `{}`}, ""},
 		"right, with no body":          {"putMadeUpRows", Reply{Status: 204, ContentType: "", Body: ""}, ""},
 		"right, with a charset":        {startup, Reply{Status: 200, ContentType: jsonType + "; charset=utf-8", Body: `{"accounts":[]` + rest}, ""},
@@ -39,7 +39,7 @@ func TestCheckFindsWhatIsWrong(t *testing.T) {
 		"no such call":                 {"noSuchCall", Reply{Status: 200, ContentType: jsonType, Body: `{}`}, "no such call"},
 		"a status it can't give":       {startup, Reply{Status: 404, ContentType: jsonType, Body: `{"error":{"kind":"notFound"}}`}, "404"},
 		"the wrong content type":       {startup, Reply{Status: 200, ContentType: "text/plain", Body: `{"accounts":[]` + rest}, "text/plain"},
-		"the wrong type":               {startup, Reply{Status: 200, ContentType: jsonType, Body: `{"accounts":[{"id":5,"name":"Made up","language":"en","timeZone":"Pacific/Auckland","dayStartsAt":7,"liveChannel":"/made-up/changes/a1","counts":[],"totals":{"inbox":{"total":0,"unread":0}},"inbox":{"threads":[],"more":false},"labels":[]}]` + rest}, "id"},
+		"the wrong type":               {startup, Reply{Status: 200, ContentType: jsonType, Body: `{"accounts":[{"id":5,"name":"Made up","language":"en","timeZone":"Pacific/Auckland","dayStartsAt":7,"liveChannel":"/made-up/changes/a1","counts":[],"totals":{"inbox":{"total":0,"unread":0}},"inbox":{"threads":[],"more":false},"labels":[],"types":[]}]` + rest}, "id"},
 		"free fields in a detail":      {"getContent", Reply{Status: 200, ContentType: jsonType, CacheControl: "no-store", Body: `{"text":"","detail":{"a":{"b":[1]}},"detailSchema":"a/1"}`}, ""},
 		"a missing header":             {"getContent", Reply{Status: 200, ContentType: jsonType, Body: `{"text":""}`}, "Cache-Control"},
 		"the wrong header":             {"getContent", Reply{Status: 200, ContentType: jsonType, CacheControl: "public", Body: `{"text":""}`}, "const"},
@@ -49,9 +49,9 @@ func TestCheckFindsWhatIsWrong(t *testing.T) {
 		"another kind of error":        {"search", Reply{Status: 429, ContentType: jsonType, Body: `{"error":{"kind":"forbidden"}}`}, "kind"},
 		"a missing field":              {startup, Reply{Status: 200, ContentType: jsonType, Body: `{}`}, "accounts"},
 		"a field too many":             {startup, Reply{Status: 200, ContentType: jsonType, Body: `{"more":1,"accounts":[]` + rest}, "more"},
-		"a field too many inside":      {startup, Reply{Status: 200, ContentType: jsonType, Body: `{"accounts":[{"id":"a1","name":"Made up","language":"en","timeZone":"Pacific/Auckland","dayStartsAt":7,"liveChannel":"/made-up/changes/a1","much":1,"counts":[],"totals":{"inbox":{"total":0,"unread":0}},"inbox":{"threads":[],"more":false},"labels":[]}]` + rest}, "much"},
+		"a field too many inside":      {startup, Reply{Status: 200, ContentType: jsonType, Body: `{"accounts":[{"id":"a1","name":"Made up","language":"en","timeZone":"Pacific/Auckland","dayStartsAt":7,"liveChannel":"/made-up/changes/a1","much":1,"counts":[],"totals":{"inbox":{"total":0,"unread":0}},"inbox":{"threads":[],"more":false},"labels":[],"types":[]}]` + rest}, "much"},
 		"no user":                      {startup, Reply{Status: 200, ContentType: jsonType, Body: `{"accounts":[],"places":[],"types":[],"words":{"version":"ba7816bf8f01cfea","languages":["en"]},"defaultRules":{"version":"ba7816bf8f01cfea"},"ruleParts":{"version":"ba7816bf8f01cfea"}}`}, "user"},
-		"an account with no name":      {startup, Reply{Status: 200, ContentType: jsonType, Body: `{"accounts":[{"id":"a1","name":"","language":"en","timeZone":"Pacific/Auckland","dayStartsAt":7,"liveChannel":"/made-up/changes/a1","counts":[],"totals":{"inbox":{"total":0,"unread":0}},"inbox":{"threads":[],"more":false},"labels":[]}]` + rest}, "name"},
+		"an account with no name":      {startup, Reply{Status: 200, ContentType: jsonType, Body: `{"accounts":[{"id":"a1","name":"","language":"en","timeZone":"Pacific/Auckland","dayStartsAt":7,"liveChannel":"/made-up/changes/a1","counts":[],"totals":{"inbox":{"total":0,"unread":0}},"inbox":{"threads":[],"more":false},"labels":[],"types":[]}]` + rest}, "name"},
 		"a field too many in a type":   {startup, Reply{Status: 200, ContentType: jsonType, Body: `{"user":{"id":"u1","name":"Sam"},"accounts":[],"places":[],"types":[{"type":"a","icon":"b","tone":"c","audience":"d","summarise":true}],"words":{"version":"ba7816bf8f01cfea","languages":[]},"defaultRules":{"version":"ba7816bf8f01cfea"},"ruleParts":{"version":"ba7816bf8f01cfea"}}`}, "summarise"},
 		"a field too many in an error": {startup, Reply{Status: 403, ContentType: jsonType, Body: `{"error":{"kind":"forbidden","more":1}}`}, "more"},
 		"an optional field misspelt":   {resolve, Reply{Status: 200, ContentType: jsonType, Body: `{"acount":"a1"}`}, "acount"},

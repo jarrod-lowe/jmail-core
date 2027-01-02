@@ -2170,6 +2170,12 @@
         },
         "totals": {
           "$ref": "#/$defs/schema.PlaceTotals"
+        },
+        "types": {
+          "items": {
+            "$ref": "#/$defs/schema.AccountType"
+          },
+          "type": "array"
         }
       },
       "required": [
@@ -2182,7 +2188,8 @@
         "totals",
         "inbox",
         "labels",
-        "liveChannel"
+        "liveChannel",
+        "types"
       ],
       "type": "object"
     },
@@ -2209,6 +2216,26 @@
       ],
       "type": "object"
     },
+    "schema.AccountType": {
+      "properties": {
+        "create": {
+          "type": "boolean"
+        },
+        "type": {
+          "pattern": "^[a-z][a-zA-Z0-9]{0,31}$",
+          "type": "string"
+        },
+        "why": {
+          "pattern": "^[a-z][a-zA-Z0-9]*$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "create"
+      ],
+      "type": "object"
+    },
     "schema.Address": {
       "additionalProperties": false,
       "properties": {
@@ -2226,6 +2253,11 @@
         "value"
       ],
       "type": "object"
+    },
+    "schema.AddressFormat": {
+      "maxLength": 32,
+      "pattern": "^[a-z][a-z0-9-]{0,31}$",
+      "type": "string"
     },
     "schema.AddressValue": {
       "maxLength": 1000,
@@ -2452,6 +2484,81 @@
       "required": [
         "files",
         "expiresAt"
+      ],
+      "type": "object"
+    },
+    "schema.Form": {
+      "properties": {
+        "addressFormats": {
+          "additionalProperties": {
+            "$ref": "#/$defs/schema.AddressFormat"
+          },
+          "type": "object"
+        },
+        "attachments": {
+          "type": "boolean"
+        },
+        "fields": {
+          "items": {
+            "$ref": "#/$defs/schema.FormField"
+          },
+          "type": "array"
+        },
+        "finish": {
+          "pattern": "^[a-z][a-zA-Z0-9]*$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "finish",
+        "attachments",
+        "fields",
+        "addressFormats"
+      ],
+      "type": "object"
+    },
+    "schema.FormField": {
+      "properties": {
+        "addressKinds": {
+          "items": {
+            "pattern": "^[a-z][a-zA-Z0-9]{0,31}$",
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "field": {
+          "pattern": "^[a-z][a-zA-Z0-9]*$",
+          "type": "string"
+        },
+        "formats": {
+          "items": {
+            "pattern": "^[a-z]+/[a-z0-9.+-]+$",
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "kind": {
+          "pattern": "^[a-z][a-zA-Z0-9]*$",
+          "type": "string"
+        },
+        "maxItems": {
+          "$ref": "#/$defs/int64",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "maxLength": {
+          "$ref": "#/$defs/int64",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "required": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "field",
+        "kind",
+        "required"
       ],
       "type": "object"
     },
@@ -2935,6 +3042,9 @@
         "audience": {
           "pattern": "^[a-z][a-zA-Z0-9]*$",
           "type": "string"
+        },
+        "compose": {
+          "$ref": "#/$defs/schema.Form"
         },
         "icon": {
           "pattern": "^[a-z][a-zA-Z0-9]*$",

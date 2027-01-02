@@ -68,6 +68,11 @@ type Address struct {
 	Value AddressValue `json:"value"`
 }
 
+// AddressFormat is components.schemas.AddressFormat in the API's document.
+//
+// A format of JSON Schema. There may be any
+type AddressFormat string
+
 // AddressValue is components.schemas.AddressValue in the API's document.
 //
 // An address without its kind
@@ -90,6 +95,87 @@ type Committed struct {
 	// The ID of the thread that it is in
 	ThreadId string `json:"threadId"`
 }
+
+// Compose is components.schemas.Compose in the API's document.
+//
+// That a person can create a message of the type, and what the form for it has. Left out for a type that can't be created
+type Compose struct {
+	// What finishing it does: core saves it, or the type sends it. Nobody outside the account gets one that is saved
+	Finish ComposeFinish `json:"finish"`
+	// Whether it can have files. Left out means no
+	Attachments *bool `json:"attachments,omitzero"`
+	// What a person fills in, in order. No two have the same `field`, and `text` is always there
+	Fields []ComposeField `json:"fields"`
+	// What each kind of address in the fields looks like, by kind: a format of JSON Schema, such as `idn-email` or `uri`
+	AddressFormats map[string]AddressFormat `json:"addressFormats,omitzero"`
+}
+
+// ComposeField is components.schemas.ComposeField in the API's document.
+//
+// One thing that a person fills in
+type ComposeField struct {
+	// What it is to core
+	Field ComposeFieldField `json:"field"`
+	// What a person fills in: one line, a longer text, or a list of addresses. Each field has one kind that fits
+	Kind ComposeFieldKind `json:"kind"`
+	// Whether it has to be filled in. Left out means no
+	Required *bool `json:"required,omitzero"`
+	// The most characters, for a line or a text. Left out means as many as core takes: 1,000 for a line, and 50,000 for
+	// a text
+	MaxLength *int64 `json:"maxLength,omitzero"`
+	// The media types that a text can have, the one that the type likes best first. `text/plain` is always there
+	Formats []ComposeFieldFormatsItem `json:"formats,omitzero"`
+	// The kinds of address that it takes, which are among the type's
+	AddressKinds []string `json:"addressKinds,omitzero"`
+	// The most addresses. Left out means as many as core takes, which is 1,000
+	MaxItems *int64 `json:"maxItems,omitzero"`
+}
+
+// ComposeFieldField is components.schemas.ComposeField.properties.field in the API's document.
+//
+// What it is to core
+type ComposeFieldField string
+
+// The values of ComposeFieldField.
+const (
+	ComposeFieldFieldTo      ComposeFieldField = "to"
+	ComposeFieldFieldCc      ComposeFieldField = "cc"
+	ComposeFieldFieldBcc     ComposeFieldField = "bcc"
+	ComposeFieldFieldSubject ComposeFieldField = "subject"
+	ComposeFieldFieldText    ComposeFieldField = "text"
+)
+
+// ComposeFieldFormatsItem is components.schemas.ComposeField.properties.formats.items in the API's document.
+type ComposeFieldFormatsItem string
+
+// The values of ComposeFieldFormatsItem.
+const (
+	ComposeFieldFormatsItemTextPlain ComposeFieldFormatsItem = "text/plain"
+	ComposeFieldFormatsItemTextHtml  ComposeFieldFormatsItem = "text/html"
+)
+
+// ComposeFieldKind is components.schemas.ComposeField.properties.kind in the API's document.
+//
+// What a person fills in: one line, a longer text, or a list of addresses. Each field has one kind that fits
+type ComposeFieldKind string
+
+// The values of ComposeFieldKind.
+const (
+	ComposeFieldKindLine      ComposeFieldKind = "line"
+	ComposeFieldKindText      ComposeFieldKind = "text"
+	ComposeFieldKindAddresses ComposeFieldKind = "addresses"
+)
+
+// ComposeFinish is components.schemas.Compose.properties.finish in the API's document.
+//
+// What finishing it does: core saves it, or the type sends it. Nobody outside the account gets one that is saved
+type ComposeFinish string
+
+// The values of ComposeFinish.
+const (
+	ComposeFinishSave ComposeFinish = "save"
+	ComposeFinishSend ComposeFinish = "send"
+)
 
 // ContentRef is components.schemas.ContentRef in the API's document.
 //
@@ -334,6 +420,7 @@ type Manifest struct {
 	// The values that a message of the type can have, for rules to use. `suspect` and `automatic` aren't among them, as every
 	// type has those
 	Variables []Variable `json:"variables,omitzero"`
+	Compose   *Compose   `json:"compose,omitzero"`
 	// What a person reads, by language: a tag of BCP 47 in its canonical form, with a language, and maybe a script and a
 	// region. `en` has to be there, with every phrase. Another language may leave some out.
 	Words map[string]Phrases `json:"words"`
@@ -446,7 +533,9 @@ type Phrase string
 // A type's words in one language. Each type has `name`, which is what it is called, and `count`, which is how many messages
 // there are, with the plural `count`. One with `variables` also has `about`, a sentence on them, and for each of them
 // `variable.<key>`, its name, `about.variable.<key>`, a sentence on it, and `variable.<key>.<value>`, the name of each value
-// of a choice. Any other is refused
+// of a choice. One with `compose` also has `create`, which starts a message, `finish`, which saves or sends it, and
+// `addressKind.<kind>`, the name of each kind of address in its fields. It may have `field.<field>`, its own name for a field.
+// Any other is refused
 type Phrases map[string]Phrase
 
 // Preparation is components.schemas.Preparation in the API's document.
