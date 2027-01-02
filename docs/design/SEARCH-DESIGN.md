@@ -247,8 +247,7 @@ a message sent to a very large list.
 Built 2027-01-01, step 6.6 of the plan, in [`internal/kernel/search`](../../internal/kernel/search/search.go). In test, the
 first three searches took 0.5 to 0.9 seconds, with few messages in the index.
 
-It follows the steps below, with [filters](#filters) since 6.8, and without [reranking](#6-rerank),
-which comes with 6.11. So until 6.11 the merged order is the order, and nothing leaves Australia.
+It follows the steps below, with [filters](#filters) since 6.8, and [reranking](#reranking-in-production) since 6.11.
 
 What was agreed (the owner, 2027-01-01):
 
@@ -270,7 +269,7 @@ And these details:
 - An ordinary search asks for its 300 nearest vectors once. The trial asked again when they were of fewer than 100 messages, and
   this doesn't.
 - A lookup asks for 50 vectors, as in the trial.
-- A thread is where its best message is.
+- A thread is where its best message is, after reranking.
 
 #### Filters
 
@@ -330,7 +329,8 @@ made-up account:
   The trial's questions like that were about real mail, and were deleted with it, so these have no earlier score to compare with.
 
 Until the messages are there, as at first and after `make reset`, the test stores them and asks everything. After that, a
-deployment asks only 7, of which 3 are by meaning. To ask all of them again, as after a change to how search ranks:
+deployment asks only 7, of which 3 are by meaning. Codes and addresses aren't reranked, and the other 58 questions cost about 12 US
+cents together. To ask all of them again, as after a change to how search ranks:
 `SEARCH_PROOF=all rdk-managed/pipeline/deploy-tests.sh test`, which also runs the other tests. The log has the scores.
 
 **Scores** (test, 2027-01-02, with about 130 messages beside those of the other tests, and no reranking yet):
@@ -508,10 +508,38 @@ model, for this purpose. The rule for anything else is in
   [status page](spikes/SEARCH-SPIKE-STATUS.md#how-the-rerank-test-works);
 - Bedrock's invocation logging off in us-west-2 too, as it is set per Region.
 
-**If the reranker is slow or down**, show the merged order. This is decided but
-not built or tested, and the timeout is open. Without reranking, paraphrase and
+**If the reranker is slow or down**, show the merged order. Without reranking, paraphrase and
 sender searches drop below their marks (66% and 74% in stage 1, against 80% and
 86%).
+
+#### Reranking in production
+
+**Built (2027-01-02), and still to be tried in AWS,** with step 6.11 of the plan, in
+[`rerank.go`](../../internal/kernel/search/rerank.go) and [`internal/kernel/rerank`](../../internal/kernel/rerank/rerank.go).
+
+What was agreed (the owner, 2027-01-02):
+
+- **The Oregon exception still stands,** also for the real mail in `test`. Sydney still had no such model that day.
+- **Trash and spam are never sent,** unless the search names that place. So core first reads which threads the messages are in, and
+  drops all that it won't show. Of the rest, the best 50 are sent.
+- **The model has 1 second,** retries included. Without an answer, the merged order stays, and the reply has `reranked: false`. That
+  is logged, without what was looked for.
+- **A deployment to an environment fails if reranking doesn't work there** in three tries, as nobody would notice otherwise.
+- **Nothing limits it but the [200 searches an hour](architecture/SECURITY.md#limits).** That is at most about 40 US cents an hour, for one
+  person in one account.
+
+And these details:
+
+- **Only an ordinary search that finds at least two messages is reranked.** For a lookup, a list of a sender's mail and a single
+  message, the reply has no `reranked`.
+- The messages after the 50 follow in merged order.
+- **What a message says comes from the index,** with one `GetVectors`, as in the trial. That has up to 1 second of its own before the
+  model's, and if it fails, the merged order stays too. A message that the index no longer has comes after the other 49.
+- **The 1,200 and 600 are bytes, not characters.** In English that is the same. In other scripts a character can be more than one
+  token. AWS counts a text in parts of 500 tokens, and 100 parts are the price of one search. So with 50 texts, even a long search of
+  1,000 characters, which can make two parts of each, should cost no more.
+- The connection to Oregon is kept between searches. The first search of a new copy of `api` has to open one within the second, so it
+  may be the one that isn't reranked. How often is still to be measured.
 
 ### 7. Finish in the API
 
@@ -613,8 +641,8 @@ about $7 with loading, in line with the projection. Mail with longer bodies woul
   production.
 - A small label in a large index. Labels were index filters in the spike, but not tested that way.
 - An index near 500,000 messages. The largest held 122,972.
-- Reranking called from Sydney, and a whole search timed end to end.
-- The fallback when reranking fails.
+- Reranking called from Sydney, and a whole search with it timed end to end.
+- The fallback when reranking fails, in AWS.
 - Every message type but email.
 - The split-word field, and adding a full-text field to a loaded index.
 

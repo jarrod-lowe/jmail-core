@@ -19,6 +19,7 @@ import (
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/chunks"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/searchindex"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/threads/threadstest"
+	"github.com/jarrod-lowe/jmail-core/internal/reranktest"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
 	"github.com/jarrod-lowe/jmail-core/internal/titantest"
 	"github.com/jarrod-lowe/jmail-core/internal/vectortest"
@@ -84,16 +85,18 @@ type world struct {
 	t       *testing.T
 	vectors *vectortest.Vectors
 	titan   *titantest.Titan
+	model   *reranktest.Reranker // which leaves the order as it is, unless a test says otherwise
 	search  Search
 	days    map[string]int64 // the vectors that from put in, by day
 }
 
 func newWorld(t *testing.T) *world {
-	w := &world{threadstest.New(t, "a1"), t, vectortest.New(t), titantest.New(t), Search{}, map[string]int64{}}
+	w := &world{threadstest.New(t, "a1"), t, vectortest.New(t), titantest.New(t), reranktest.New(t), Search{}, map[string]int64{}}
 	w.search = Search{
 		Account: "a1", Table: threadstest.Table, Model: titantest.Model, Rows: dynamodb.NewFromConfig(w.Config),
-		Models: bedrockruntime.NewFromConfig(w.titan.Config()),
-		Index:  searchindex.Searcher{Client: s3vectors.NewFromConfig(w.vectors.Config()), Bucket: "made-up-bucket", Account: "a1", Language: "en"},
+		Models:      bedrockruntime.NewFromConfig(w.titan.Config()),
+		RerankModel: reranktest.Model, Reranker: bedrockruntime.NewFromConfig(w.model.Config()),
+		Index: searchindex.Searcher{Client: s3vectors.NewFromConfig(w.vectors.Config()), Bucket: "made-up-bucket", Account: "a1", Language: "en"},
 	}
 	if _, err := searchindex.Ensure(t.Context(), w.search.Index.Client, "made-up-bucket", "a1", "en"); err != nil {
 		t.Fatal(err)

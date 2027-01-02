@@ -22,6 +22,7 @@ import (
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/labels"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/threads/threadstest"
 	"github.com/jarrod-lowe/jmail-core/internal/madeup/madeuptype"
+	"github.com/jarrod-lowe/jmail-core/internal/reranktest"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
 	"github.com/jarrod-lowe/jmail-core/internal/titantest"
 	"github.com/jarrod-lowe/jmail-core/internal/vectortest"
@@ -210,6 +211,8 @@ func newHandler(t testing.TB) *Handler {
 	t.Setenv("SEARCH_VECTOR_BUCKET_NAME", "made-up-vectors")
 	t.Setenv("EMBED_PROFILE_ARN", titantest.Model)
 	t.Setenv("EMBED_REGION", "ap-southeast-2")
+	t.Setenv("RERANK_PROFILE_ARN", reranktest.Model)
+	t.Setenv("RERANK_REGION", reranktest.Region)
 	t.Setenv("LIVE_CHANNELS", "/madeup-live")
 	t.Setenv("LIVE_HOST", "events.madeup.example")
 	handler, err := New(t.Context())
