@@ -96,8 +96,12 @@ func TestTheSameRequestSavesOnce(t *testing.T) {
 		}
 		other := writing
 		other.Text = "Something else"
+		files := len(w.bucket.Files())
 		if _, err := w.intake.Save(t.Context(), w.heard, noteType, other); !errors.Is(err, repeats.ErrKeyUsed) {
 			t.Errorf("%s: another request with the key gives %v", name, err)
+		}
+		if got := len(w.bucket.Files()); got != files {
+			t.Errorf("%s: a refused request left %d files", name, got-files)
 		}
 	}
 	w.intake.now = func() time.Time { return now }
@@ -119,9 +123,10 @@ func TestARepeatStoresTheEnvelopeThatIsMissing(t *testing.T) {
 		w.bucket.Remove(files.OfMessage("a1", got.MessageID) + name)
 	}
 	w.intake.now = func() time.Time { return now.Add(time.Hour) }
+	writing.User = "u2" // another member of the account, with the same request
 	w.save(writing)
 	if after := w.envelopes(got.MessageID); len(before) != 1 || !maps.EqualFunc(after, before, func(a, b keptEnvelope) bool {
-		return a.Envelope.SortAt.Equal(b.Envelope.SortAt) && a.Thread == b.Thread
+		return a.Envelope.SortAt.Equal(b.Envelope.SortAt) && a.Thread == b.Thread && a.WrittenBy == "u1" && b.WrittenBy == "u1"
 	}) {
 		t.Errorf("the envelopes are %v, and not %v", after, before)
 	}

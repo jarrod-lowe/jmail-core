@@ -81,23 +81,19 @@ func (i *Intake) Save(ctx context.Context, listeners commit.Listeners, of contra
 		Intake: i, kind: of.Type, audience: of.Audience, message: MessageID(i.account, of.Type, w.Key), gave: map[string]rows.Item{},
 		saved: &saved{Writing: w, request: request},
 	}
-	// The commit checks this again. Here it is so that what a refused request says isn't left in a file of no message.
-	before, err := i.dynamo.GetItem(ctx, &dynamodb.GetItemInput{
-		TableName: &i.table, Key: rows.RequestKey(i.account, w.Key), ConsistentRead: aws.Bool(true),
-	})
+	stored, err := d.cameBefore(ctx)
 	if err != nil {
-		return Committed{}, fmt.Errorf("read whether the request came before: %w", err)
-	}
-	if _, err := repeats.Is(before.Item, request, i.now()); err != nil {
 		return Committed{}, err
 	}
 	content, err := d.write()
 	if err != nil {
 		return Committed{}, err
 	}
-	name := files.Name(i.account, d.message, d.files[0].ID, d.files[0].SHA256)
-	if err := i.addFile(ctx, name, d.files[0].MediaType, content); err != nil {
-		return Committed{}, err
+	if !stored {
+		name := files.Name(i.account, d.message, d.files[0].ID, d.files[0].SHA256)
+		if err := i.addFile(ctx, name, d.files[0].MediaType, content); err != nil {
+			return Committed{}, err
+		}
 	}
 	committed := Committed{MessageID: d.message}
 	err = commit.New(i.dynamo, i.table, i.account, listeners).Do(ctx, func(ctx context.Context, tx *commit.Tx) error {
@@ -118,6 +114,33 @@ func (i *Intake) Save(ctx context.Context, listeners commit.Listeners, of contra
 		slog.InfoContext(ctx, "saved a message", "message", d.message, "correlation_id", d.envelope.DeliveryID)
 	}
 	return committed, nil
+}
+
+// cameBefore says whether the message is stored already, or gives the error for a key that came with another request. The commit
+// checks this again. Here it is so that what a refused request says isn't left in a file.
+func (d *delivery) cameBefore(ctx context.Context) (bool, error) {
+	var found [2]rows.Item
+	for n, key := range []rows.Item{rows.RequestKey(d.account, d.saved.Key), rows.MessageKey(d.account, d.message)} {
+		got, err := d.dynamo.GetItem(ctx, &dynamodb.GetItemInput{TableName: &d.table, Key: key, ConsistentRead: aws.Bool(true)})
+		if err != nil {
+			return false, fmt.Errorf("read whether the request came before: %w", err)
+		}
+		found[n] = got.Item
+	}
+	request, message := found[0], found[1]
+	if _, err := repeats.Is(request, d.saved.request, d.now()); err != nil {
+		return false, err
+	}
+	if message != nil && !d.saved.made(message) {
+		return false, repeats.ErrKeyUsed
+	}
+	return message != nil, nil
+}
+
+// made says whether the same request made this message. Its row has that for good, and the row of the request for a day.
+func (s *saved) made(message rows.Item) bool {
+	hash, _ := message[requestHash].(*types.AttributeValueMemberB)
+	return hash != nil && bytes.Equal(hash.Value, s.request)
 }
 
 // write makes the envelope of the message, and its content.json, which it gives as it is to be stored.
@@ -188,20 +211,18 @@ func (d *delivery) save(ctx context.Context, tx *commit.Tx) (string, error) {
 	return thread, nil
 }
 
-// savedBefore gives the thread of the message, if the same request made it. The row of a request is there for a day, and this
-// knows one that comes later too. If the message is still as that request saved it, its envelope is stored again, in case that
-// didn't happen then.
+// savedBefore gives the thread of the message, if the same request made it. If the message is still as that request saved it, its
+// envelope is stored again, in case that didn't happen then.
 func (d *delivery) savedBefore(message rows.Item) (string, error) {
-	hash, _ := message[requestHash].(*types.AttributeValueMemberB)
-	if hash == nil || !bytes.Equal(hash.Value, d.saved.request) {
+	if !d.saved.made(message) {
 		return "", repeats.ErrKeyUsed
 	}
 	thread := text(message[threadID])
 	if numberOf(message[saves]) != firstSave {
 		return thread, nil
 	}
-	// As it was stored then: at that time, and with the file that another version of this code may have zipped.
-	d.envelope.SortAt = cameAt(message, d.envelope.SortAt)
+	// As it was stored then: at that time, by that member of the account, and with the file that another version of this code may have zipped.
+	d.envelope.SortAt, d.saved.User = cameAt(message, d.envelope.SortAt), text(message[writtenBy])
 	content := promisedFiles(rows.Item{"files": listOf([]types.AttributeValue{message["content"]})})
 	if len(content) != 1 {
 		return "", errors.New("the row of a message doesn't say which its content.json is")
