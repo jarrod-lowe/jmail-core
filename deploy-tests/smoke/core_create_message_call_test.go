@@ -39,8 +39,8 @@ func createMessage(t *testing.T, request smoke.CoreCreateMessageRequest) *deploy
 }
 
 type savedNote struct {
-	MessageID string
-	Thread    struct {
+	MessageID, Version string
+	Thread             struct {
 		ID, Rev, Preview string
 		Count            int
 		Seen             bool

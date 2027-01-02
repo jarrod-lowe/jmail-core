@@ -2,6 +2,7 @@ package intake
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
@@ -59,6 +60,7 @@ func (e *InvalidError) Error() string { return "the envelope can't be stored: " 
 type Committed struct {
 	MessageID string
 	ThreadID  string
+	Version   string // of its content, as the request made it. Only for a message that a person wrote here
 }
 
 // Commit stores a message of the type that registered with this manifest, in the thread and the place that the rules
@@ -246,6 +248,9 @@ type keptEnvelope struct {
 	WantedThread string `json:"wantedThread,omitempty"`
 	WrittenBy    string `json:"writtenBy,omitempty"` // the ID of the user
 	Save         int64  `json:"save,omitempty"`      // counted from 1. Of several files, the one with the most is the message as it is
+
+	EditedAt time.Time `json:"editedAt,omitzero"`
+	EditedBy string    `json:"editedBy,omitempty"` // the ID of the user who changed it last
 }
 
 type keptFile struct {
@@ -274,7 +279,8 @@ func (d *delivery) keep(thread string) ([]byte, error) {
 		kept.Files = append(kept.Files, keptFile(f))
 	}
 	if d.saved != nil {
-		kept.Thread, kept.WantedThread, kept.WrittenBy, kept.Save = thread, d.saved.WantedThread, d.saved.User, firstSave
+		kept.Thread, kept.WantedThread, kept.WrittenBy, kept.Save = thread, d.saved.WantedThread, d.saved.User, d.saved.save
+		kept.EditedAt, kept.EditedBy = d.saved.edited, d.saved.editor
 	}
 	data, err := json.Marshal(kept, json.Deterministic(true))
 	if err != nil {
@@ -466,7 +472,7 @@ func (d *delivery) addDelivery(ctx context.Context, tx *commit.Tx, message rows.
 func (d *delivery) log(tx *commit.Tx, thread string, events ...types.AttributeValue) {
 	who := "type#" + d.kind
 	if d.saved != nil {
-		who = "user#" + d.saved.User
+		who = "user#" + cmp.Or(d.saved.editor, d.saved.User)
 	}
 	tx.Log(rows.Item{
 		"at": rows.Number(d.now().UnixMilli()), "who": rows.Text(who),

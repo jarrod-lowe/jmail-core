@@ -225,8 +225,9 @@ a message is on its thread's row until it is marked done.**
 - **Done** is `POST /messages:modify` with `done`. The message's row then holds `done`, with `by`, which is `you` or
   the ID of the [rule that finished it](RULES.md#finishing-messages), and `at`, when. The message stays in the thread,
   and the next open one takes its place on the row. Undoing is the opposite call.
-- **Changing and deleting** are [the same as for a note](CLIENT-NEEDS.md#changing-and-deleting-a-note). A deleted one
-  leaves `open`, and restoring brings it back.
+- **Changing** is [the same as for a note](CLIENT-NEEDS.md#changing-and-deleting-a-note). A single one can't be deleted (the owner,
+  2027-01-02), so one that isn't wanted is marked done. That a deleted one leaves `open`, until it is restored, is
+  **superseded**.
 - **None of this moves the thread,** and moving the thread finishes nothing. So a thread that comes back still has its
   open messages.
 - **Adding one while moving a thread is two calls,** and either is fine without the other.

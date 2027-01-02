@@ -687,7 +687,7 @@ paths:
         message asks for. The answer has the thread that it is in. If the thread that it asks for is gone, it is saved in another.
 
         A repeat with the same `Idempotency-Key` saves no other message, and gives the one that was saved, with its thread as it is
-        then. If that is gone since, it gets a 404. After an error in the 500s, or no answer, the message may have been saved: send
+        then, and the `version` that it was saved with. If that is gone since, it gets a 404. After an error in the 500s, or no answer, the message may have been saved: send
         it again with the same key.
 
         A 400 names each thing that is wrong, and `why` says what: `/type` is `notThere`, or has `noForm`, or is `notYet` possible.
@@ -702,7 +702,46 @@ paths:
         content: { application/json: { schema: { $ref: "#/components/schemas/NewMessage" } } }
       responses:
         "200":
-          description: The message's ID, and its thread as it is now
+          description: The message's ID, the version of its content, and its thread as it is now
+          headers: { Cache-Control: { $ref: "#/components/headers/NoStore" } }
+          content: { application/json: { schema: { $ref: "#/components/schemas/SavedMessage" } } }
+        "400": { $ref: "#/components/responses/InvalidRequest" }
+        "401": { $ref: "#/components/responses/NoLogin" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/TooMany" }
+        "500": { $ref: "#/components/responses/Failed" }
+  /v1/accounts/{acct}/messages/{message}:
+    parameters: [{ $ref: "#/components/parameters/Account" }, { $ref: "#/components/parameters/Message" }]
+    patch:
+      operationId: changeMessage
+      security: [{ login: [api] }]
+      tags: [client]
+      summary: Changes what a message that somebody wrote here says
+      description: |
+        Only for a message with `canChange`, such as a note. `fields` has all that it is to say, as for a new one, and not only what
+        is different. The message keeps its time and its thread, and gets an `editedAt`. If it says just that already, nothing
+        changes.
+
+        `version` is the version of its content that the person started from. If it has another by now, as somebody changed it on
+        another device, nothing is saved over that, and the answer is a 409 that names `/version`.
+
+        A repeat with the same `Idempotency-Key` changes nothing, and gives the same `version` as the first time, with the thread as
+        it is then. After an error in the 500s, or no answer, the message may have been changed: send it again with the same key.
+
+        A 400 names each thing that is wrong, as for a new message, where `/type` is the message's type. One that names `message` in the path is for a message that
+        nobody wrote here, which can't be changed. A 409 that names `Idempotency-Key` means that the key was used for another
+        request. A 409 with no `fields` means that other changes kept getting in the way, and nothing was changed: try again. A
+        message that isn't there gets a 404, and so does an account that isn't the caller's.
+      parameters: [{ $ref: "#/components/parameters/IdempotencyKey" }]
+      requestBody:
+        required: true
+        description: What it is to say
+        content: { application/json: { schema: { $ref: "#/components/schemas/MessageChange" } } }
+      responses:
+        "200":
+          description: The message's ID, the version that it has with this change, and its thread as it is now
           headers: { Cache-Control: { $ref: "#/components/headers/NoStore" } }
           content: { application/json: { schema: { $ref: "#/components/schemas/SavedMessage" } } }
         "400": { $ref: "#/components/responses/InvalidRequest" }
@@ -2653,6 +2692,7 @@ components:
         - files
         - fileCount
         - content
+        - canChange
       properties:
         id: { type: string, description: What to ask for it by, pattern: "^[a-z2-7]{26}$", examples: [mfrggzdfmztwq2lknnwg23tpob] }
         type: { type: string, description: The name of its type, pattern: "^[a-z][a-zA-Z0-9]{0,31}$", examples: [madeup] }
@@ -2697,6 +2737,12 @@ components:
           examples: [[{ id: raw, role: raw, mediaType: text/plain, size: 3 }]]
         fileCount: { type: integer, format: int64, description: How many files it has in all, minimum: 0, examples: [1] }
         content: { $ref: "#/components/schemas/MessageContent" }
+        canChange: { type: boolean, description: "Whether what it says can be changed, as somebody wrote it here", examples: [false] }
+        editedAt:
+          type: string
+          format: date-time
+          description: When somebody last changed what it says, in UTC. Left out if nobody did
+          examples: ["2026-12-30T00:15:00.123Z"]
     SenderKind:
       type: string
       description: |
@@ -3020,6 +3066,14 @@ components:
         type: { type: string, description: 'Its type, as in `types` of startup', maxLength: 32, pattern: "^[a-z][a-zA-Z0-9]{0,31}$", examples: [madeupNote] }
         wantedThread: { type: string, description: The thread that it is for. It starts one of its own without this, maxLength: 64, pattern: "^[a-z2-7]{26,}$", examples: [mfrggzdfmztwq2lknnwg23tpob] }
         fields: { $ref: "#/components/schemas/WrittenFields" }
+    MessageChange:
+      type: object
+      description: What a message is to say
+      additionalProperties: false
+      required: [version, fields]
+      properties:
+        version: { type: string, description: The version of its content that the person started from, maxLength: 64, pattern: "^[0-9a-f]{64}$", examples: [ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad] }
+        fields: { $ref: "#/components/schemas/WrittenFields" }
     WrittenFields:
       type: object
       description: What the person filled in, by the `field` of each one in the type's form
@@ -3040,9 +3094,14 @@ components:
     SavedMessage:
       type: object
       description: The message that was saved, and where
-      required: [messageId, thread]
+      required: [messageId, version, thread]
       properties:
         messageId: { type: string, description: Its ID, pattern: "^[a-z2-7]{26}$", examples: [mfrggzdfmztwq2lknnwg23tpob] }
+        version:
+          type: string
+          description: The version of its content that this request made. Changing it starts from that. Somebody may have changed it since
+          pattern: "^[0-9a-f]{64}$"
+          examples: [ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad]
         thread: { $ref: "#/components/schemas/ListedThread" }
     ModifiedMessages:
       type: object

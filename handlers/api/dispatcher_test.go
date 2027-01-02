@@ -25,6 +25,7 @@ const (
 	postChanges    = "POST /v1/accounts/{acct}/threads:modify"
 	postMarks      = "POST /v1/accounts/{acct}/messages:modify"
 	postMessage    = "POST /v1/accounts/{acct}/messages"
+	patchMessage   = "PATCH /v1/accounts/{acct}/messages/{message}"
 	postSearch     = "POST /v1/accounts/{acct}/search"
 	getLabels      = "GET /v1/accounts/{acct}/labels"
 	postLabel      = "POST /v1/accounts/{acct}/labels"
@@ -69,7 +70,8 @@ func sendWith(t *testing.T, caller limits.Limits, route, query string, token map
 		getThreads: {"acct": "a1"}, getThread: {"acct": "a1", "thread": madeUpThread},
 		getContent: {"acct": "a1", "message": madeUpThread, "version": strings.Repeat("0", 64)},
 		postLinks:  {"acct": "a1"}, postChanges: {"acct": "a1"}, postMarks: {"acct": "a1"}, postSearch: {"acct": "a1"}, postMessage: {"acct": "a1"},
-		getLabels: {"acct": "a1"}, postLabel: {"acct": "a1"}, postRestore: {"acct": "a1"}, getRules: {"acct": "a1"},
+		patchMessage: {"acct": "a1", "message": madeUpThread},
+		getLabels:    {"acct": "a1"}, postLabel: {"acct": "a1"}, postRestore: {"acct": "a1"}, getRules: {"acct": "a1"},
 		patchLabel: {"acct": "a1", "label": travel}, removeLabel: {"acct": "a1", "label": travel},
 		postRule: {"acct": "a1"}, patchRule: {"acct": "a1", "rule": "join"}, removeRule: {"acct": "a1", "rule": "join"},
 		getContacts: {"acct": "a1"}, postContact: {"acct": "a1"}, postFind: {"acct": "a1"},
@@ -115,6 +117,8 @@ func sendHeaders(
 			httpapi.Parameter{Name: "acct", In: "path", Field: "Acct"}, httpapi.Parameter{Name: "Idempotency-Key", In: "header", Field: "IdempotencyKey"}),
 		postMessage: apitest.Route(t, "api", "createMessage", h.CreateMessage,
 			httpapi.Parameter{Name: "acct", In: "path", Field: "Acct"}, httpapi.Parameter{Name: "Idempotency-Key", In: "header", Field: "IdempotencyKey"}),
+		patchMessage: apitest.Route(t, "api", "changeMessage", h.ChangeMessage, httpapi.Parameter{Name: "acct", In: "path", Field: "Acct"},
+			httpapi.Parameter{Name: "message", In: "path", Field: "Message"}, httpapi.Parameter{Name: "Idempotency-Key", In: "header", Field: "IdempotencyKey"}),
 		postSearch: apitest.Route(t, "api", "search", h.Search, httpapi.Parameter{Name: "acct", In: "path", Field: "Acct"}),
 		getLabels:  apitest.Route(t, "api", "listLabels", h.ListLabels, httpapi.Parameter{Name: "acct", In: "path", Field: "Acct"}),
 		postLabel: apitest.Route(t, "api", "createLabel", h.CreateLabel,
@@ -184,7 +188,7 @@ func TestOnlyAnAccessTokenWithOurScopeGetsIn(t *testing.T) {
 		"no issuer's":      with("iss", ""),
 		"of no known kind": with("token_use", ""),
 	} {
-		for _, route := range []string{getStartup, getWords, getThreads, getThread, getContent, postLinks, postChanges, postSearch, getLabels, postLabel, patchLabel, removeLabel, postRestore, getRules, postRule, patchRule, removeRule, getContacts, postContact, patchContact, removeContact, postFind, getCheckLimits} {
+		for _, route := range []string{getStartup, getWords, getThreads, getThread, getContent, postLinks, postChanges, postMessage, patchMessage, postSearch, getLabels, postLabel, patchLabel, removeLabel, postRestore, getRules, postRule, patchRule, removeRule, getContacts, postContact, patchContact, removeContact, postFind, getCheckLimits} {
 			t.Run(fmt.Sprintf("%s, %s", name, route), func(t *testing.T) {
 				reply := send(t, &member{t: t, accounts: []string{"a1"}}, route, token)
 				if reply.Status != http.StatusForbidden || reply.Body != `{"error":{"kind":"forbidden"}}` {

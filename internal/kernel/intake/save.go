@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
@@ -34,7 +35,12 @@ const (
 	wantedThread = "wantedThread" // the thread that it asked for
 	writtenBy    = "writtenBy"    // the ID of the user
 	saves        = "saves"        // how many times it was saved
+	editedAt     = "editedAt"     // when it was last changed, if it was
+	editedBy     = "editedBy"     // the ID of the user who did
 )
+
+// madeVersion is, in the row of a request, the version of the message's content that it made.
+const madeVersion = "version"
 
 // ErrGone is the error for a repeat of a request whose message isn't there any more.
 var ErrGone = errors.New("the message that the request made is gone")
@@ -53,15 +59,19 @@ type Writing struct {
 // saved is what a delivery of such a message has besides.
 type saved struct {
 	Writing
-	request []byte // the hash of it
-	file    []byte // what is in the file with its envelope, as the last attempt has it
+	request []byte    // the hash of it
+	file    []byte    // what is in the file with its envelope, as the last attempt has it
+	version string    // of the content that the request made
+	save    int64     // how many times it was saved, with this
+	edited  time.Time // when it was last changed, or zero
+	editor  string    // the ID of the user who did
 }
 
 // addTo puts in the message's row what only such a message has.
 func (s *saved) addTo(message rows.Item) {
 	message[requestHash] = &types.AttributeValueMemberB{Value: s.request}
 	message[writtenBy] = rows.Text(s.User)
-	message[saves] = rows.Number(firstSave)
+	message[saves] = rows.Number(s.save)
 	if s.WantedThread != "" {
 		message[wantedThread] = rows.Text(s.WantedThread)
 	}
@@ -81,7 +91,7 @@ func (i *Intake) Save(ctx context.Context, listeners commit.Listeners, of contra
 	}
 	d := delivery{
 		Intake: i, kind: of.Type, audience: of.Audience, message: MessageID(i.account, of.Type, w.Key), gave: map[string]rows.Item{},
-		saved: &saved{Writing: w, request: request},
+		saved: &saved{Writing: w, request: request, save: firstSave},
 	}
 	stored, err := d.cameBefore(ctx)
 	if err != nil {
@@ -94,26 +104,9 @@ func (i *Intake) Save(ctx context.Context, listeners commit.Listeners, of contra
 	if err != nil {
 		return Committed{}, err
 	}
-	if !stored {
-		name := files.Name(i.account, d.message, d.files[0].ID, d.files[0].SHA256)
-		if err := i.addFile(ctx, name, d.files[0].MediaType, content); err != nil {
-			return Committed{}, err
-		}
-	}
-	committed := Committed{MessageID: d.message}
-	err = commit.New(i.dynamo, i.table, i.account, listeners).Do(ctx, func(ctx context.Context, tx *commit.Tx) error {
-		var err error
-		committed.ThreadID, err = d.save(ctx, tx)
-		return err
-	})
+	committed, err := d.commitSave(ctx, listeners, content, !stored, d.save)
 	if err != nil {
 		return Committed{}, err
-	}
-	// After the commit, so that no file tells of a message that was never stored. If this never happens, a repeat does it.
-	if d.saved.file != nil {
-		if err := i.addFile(ctx, files.OfMessage(i.account, d.message)+d.kept, "application/json", d.saved.file); err != nil {
-			return Committed{}, err
-		}
 	}
 	if d.added {
 		slog.InfoContext(ctx, "saved a message", "message", d.message, "correlation_id", d.envelope.DeliveryID)
@@ -121,18 +114,42 @@ func (i *Intake) Save(ctx context.Context, listeners commit.Listeners, of contra
 	return committed, nil
 }
 
+// commitSave stores the content.json, if it is new, and makes one change, with the envelope after it.
+func (d *delivery) commitSave(
+	ctx context.Context, listeners commit.Listeners, content []byte, isNew bool, change func(context.Context, *commit.Tx) (string, error),
+) (Committed, error) {
+	if isNew {
+		name := files.Name(d.account, d.message, d.files[0].ID, d.files[0].SHA256)
+		if err := d.addFile(ctx, name, d.files[0].MediaType, content); err != nil {
+			return Committed{}, err
+		}
+	}
+	committed := Committed{MessageID: d.message}
+	err := commit.New(d.dynamo, d.table, d.account, listeners).Do(ctx, func(ctx context.Context, tx *commit.Tx) error {
+		var err error
+		committed.ThreadID, err = change(ctx, tx)
+		return err
+	})
+	if err != nil {
+		return Committed{}, err
+	}
+	committed.Version = d.saved.version
+	// After the commit, so that no file tells of a message that was never stored. If this never happens, a repeat does it.
+	if d.saved.file != nil {
+		if err := d.addFile(ctx, files.OfMessage(d.account, d.message)+d.kept, "application/json", d.saved.file); err != nil {
+			return Committed{}, err
+		}
+	}
+	return committed, nil
+}
+
 // cameBefore says whether the message is stored already, or gives the error for a key that came with another request. The commit
 // checks this again. Here it is so that what a refused request says isn't left in a file.
 func (d *delivery) cameBefore(ctx context.Context) (bool, error) {
-	var found [2]rows.Item
-	for n, key := range []rows.Item{rows.RequestKey(d.account, d.saved.Key), rows.MessageKey(d.account, d.message)} {
-		got, err := d.dynamo.GetItem(ctx, &dynamodb.GetItemInput{TableName: &d.table, Key: key, ConsistentRead: aws.Bool(true)})
-		if err != nil {
-			return false, fmt.Errorf("read whether the request came before: %w", err)
-		}
-		found[n] = got.Item
+	request, message, err := d.readBefore(ctx)
+	if err != nil {
+		return false, err
 	}
-	request, message := found[0], found[1]
 	if _, err := repeats.Is(request, d.saved.request, d.now()); err != nil {
 		return false, err
 	}
@@ -140,6 +157,19 @@ func (d *delivery) cameBefore(ctx context.Context) (bool, error) {
 		return false, repeats.ErrKeyUsed
 	}
 	return message != nil, nil
+}
+
+// readBefore reads the row of the request and that of the message, or nil for each that isn't there.
+func (d *delivery) readBefore(ctx context.Context) (request, message rows.Item, err error) {
+	var found [2]rows.Item
+	for n, key := range []rows.Item{rows.RequestKey(d.account, d.saved.Key), rows.MessageKey(d.account, d.message)} {
+		got, err := d.dynamo.GetItem(ctx, &dynamodb.GetItemInput{TableName: &d.table, Key: key, ConsistentRead: aws.Bool(true)})
+		if err != nil {
+			return nil, nil, fmt.Errorf("read whether the request came before: %w", err)
+		}
+		found[n] = got.Item
+	}
+	return found[0], found[1], nil
 }
 
 // made says whether the same request made this message. Its row has that for good, and the row of the request for a day.
@@ -178,7 +208,7 @@ func (d *delivery) write() ([]byte, error) {
 		Direction:  contract.DirectionOut, SortAt: d.now().UTC(), SenderVerified: contract.VerifiedUnknown,
 		Title: w.Subject, Preview: preview(w.Text), Content: contract.ContentRef{File: contentRole, SHA256: hash},
 	}
-	d.vectors = int64(len(chunks.Of(d.envelope, d.content)))
+	d.saved.version, d.vectors = hash, int64(len(chunks.Of(d.envelope, d.content)))
 	return zipped.Bytes(), nil
 }
 
@@ -204,7 +234,15 @@ func (d *delivery) save(ctx context.Context, tx *commit.Tx) (string, error) {
 	case err != nil:
 		return "", err
 	case message != nil:
-		return d.savedBefore(message)
+		if !d.saved.made(message) {
+			return "", repeats.ErrKeyUsed
+		}
+		if repeat && before[madeVersion] != nil {
+			d.saved.version = text(before[madeVersion])
+		} else if numberOf(message[saves]) == firstSave { // another version of this code may have zipped it
+			d.saved.version = versionOf(message)
+		}
+		return d.storedBefore(message)
 	case repeat:
 		return "", ErrGone
 	case d.saved.Refusal != nil:
@@ -214,27 +252,30 @@ func (d *delivery) save(ctx context.Context, tx *commit.Tx) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	tx.Put(repeats.Row(d.account, d.saved.Key, d.saved.request, d.now()))
+	d.putRequest(tx)
 	return thread, nil
 }
 
-// savedBefore gives the thread of the message, if the same request made it. If the message is still as that request saved it, its
-// envelope is stored again, in case that didn't happen then.
-func (d *delivery) savedBefore(message rows.Item) (string, error) {
-	if !d.saved.made(message) {
-		return "", repeats.ErrKeyUsed
-	}
+// putRequest remembers the request.
+func (d *delivery) putRequest(tx *commit.Tx) {
+	row := repeats.Row(d.account, d.saved.Key, d.saved.request, d.now())
+	row[madeVersion] = rows.Text(d.saved.version)
+	tx.Put(row)
+}
+
+// storedBefore gives the thread of the message, for a request that changes nothing. If the message still says what the request
+// made it say, its envelope is stored again, in case that didn't happen then.
+func (d *delivery) storedBefore(message rows.Item) (string, error) {
 	thread := text(message[threadID])
-	if numberOf(message[saves]) != firstSave {
-		return thread, nil
-	}
-	// As it was stored then: at that time, by that member of the account, and with the file that another version of this code may have zipped.
-	d.envelope.SortAt, d.saved.User = cameAt(message, d.envelope.SortAt), text(message[writtenBy])
-	content := promisedFiles(rows.Item{"files": listOf([]types.AttributeValue{message["content"]})})
-	if len(content) != 1 {
+	content, ok := contentOf(message)
+	if !ok {
 		return "", errors.New("the row of a message doesn't say which its content.json is")
 	}
-	d.files, d.envelope.Content.SHA256 = content, content[0].SHA256
+	if content.SHA256 != d.saved.version {
+		return thread, nil
+	}
+	d.takeFrom(message)
+	d.files, d.envelope.Content.SHA256 = []File{content}, content.SHA256
 	file, err := d.keep(thread)
 	if err != nil {
 		return "", err
@@ -243,4 +284,30 @@ func (d *delivery) savedBefore(message rows.Item) (string, error) {
 		d.saved.file = file
 	}
 	return thread, nil
+}
+
+// takeFrom takes from the row of a message what its envelope has besides what the message says.
+func (d *delivery) takeFrom(message rows.Item) {
+	d.kind, d.envelope.DedupeKey, d.envelope.SortAt = text(message["type"]), text(message["dedupeKey"]), cameAt(message, d.envelope.SortAt)
+	s := d.saved
+	s.User, s.WantedThread, s.save, s.editor = text(message[writtenBy]), text(message[wantedThread]), numberOf(message[saves]), text(message[editedBy])
+	s.edited = time.Time{}
+	if at, err := time.Parse(time.RFC3339Nano, text(message[editedAt])); err == nil {
+		s.edited = at
+	}
+}
+
+// contentOf gives the content.json that a message has now.
+func contentOf(message rows.Item) (File, bool) {
+	content := promisedFiles(rows.Item{"files": listOf([]types.AttributeValue{message["content"]})})
+	if len(content) != 1 {
+		return File{}, false
+	}
+	return content[0], true
+}
+
+// versionOf is which version of its content a message has: the hash of that file.
+func versionOf(message rows.Item) string {
+	content, _ := contentOf(message)
+	return content.SHA256
 }

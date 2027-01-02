@@ -176,6 +176,29 @@ func withoutDividers(text string) string {
 
 // Anybody can send these, so none may take long: with all its text given to the library at once, the one with brackets
 // would take a minute, and many at the 1 MB that a message can have.
+func TestOthers(t *testing.T) {
+	of := func(keys ...string) (all []Chunk) {
+		for _, key := range keys {
+			all = append(all, Chunk{Key: key})
+		}
+		return all
+	}
+	for name, c := range map[string]struct {
+		of   []Chunk
+		most int64
+		want []string
+	}{
+		"fewer now":          {of("0"), 3, []string{"1", "2", "subject"}},
+		"with a subject":     {of("0", "subject"), 3, []string{"1", "2"}},
+		"as many as it had":  {of("0", "1", "2"), 3, []string{"subject"}},
+		"none that are more": {of("0", "1", "subject"), 1, nil},
+	} {
+		if got := Others(c.of, c.most); !slices.Equal(got, c.want) {
+			t.Errorf("%s: it gives %q, and not %q", name, got, c.want)
+		}
+	}
+}
+
 func TestNothingTakesLong(t *testing.T) {
 	for _, part := range []string{
 		")", " x", "X. ", "x\n", "x\n\n", "x", "語。", "0", "v1", "https://", "\u0301", "a." + strings.Repeat(")", 990), "a." + strings.Repeat(" ", 990),

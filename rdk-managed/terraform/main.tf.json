@@ -453,6 +453,12 @@
           "pool": "people",
           "scope": "${module.people.scopes[\"api\"]}"
         },
+        "PATCH /v1/accounts/{acct}/messages/{message}": {
+          "authorization": "JWT",
+          "function": "api",
+          "pool": "people",
+          "scope": "${module.people.scopes[\"api\"]}"
+        },
         "PATCH /v1/accounts/{acct}/rules/{rule}": {
           "authorization": "JWT",
           "function": "api",
@@ -720,7 +726,7 @@
     },
     "index": {
       "alarm_topic": "${var.deployment.alarm_topic}",
-      "description": "Messages that were stored, waiting to be made ready for search",
+      "description": "Messages that were stored or changed, waiting to be made ready for search",
       "event_names": {
         "events/0": "${replace(replace(var.names[\"index\"][\"event_names/events/0\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
         "role": "${replace(replace(var.names[\"index\"][\"event_names/role\"], \"{account}\", var.deployment.account), \"{region}\", var.deployment.region)}",
@@ -731,7 +737,7 @@
       "events": {
         "events/0": {
           "bus": "${module.events.arn}",
-          "names": "{\"event\":[\"message-stored\"]}"
+          "names": "{\"event\":[\"message-changed\",\"message-stored\"]}"
         }
       },
       "function_arn": "${module.enrich.function_arn}",
@@ -1101,9 +1107,11 @@
       "partition_key": "PK",
       "relay": {
         "events": [
+          "events/message-changed",
           "events/message-stored"
         ],
         "filters": [
+          "{\"dynamodb\":{\"NewImage\":{\"PK\":{\"S\":[{\"suffix\":\"#LOG\"}]},\"eventNames\":{\"$or\":[{\"L\":{\"S\":[\"message.changed\"]}},{\"SS\":[\"message.changed\"]}]}},\"OldImage\":{\"PK\":{\"S\":[{\"exists\":false}]}}}}",
           "{\"dynamodb\":{\"NewImage\":{\"PK\":{\"S\":[{\"suffix\":\"#LOG\"}]},\"eventNames\":{\"$or\":[{\"L\":{\"S\":[\"message.stored\"]}},{\"SS\":[\"message.stored\"]}]}},\"OldImage\":{\"PK\":{\"S\":[{\"exists\":false}]}}}}"
         ],
         "zip_path": "${path.module}/../../.rdk/build/main.zip"

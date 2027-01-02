@@ -19,6 +19,8 @@ func TestEveryCallsReply(t *testing.T) {
 	labelled := threadstest.New(t, "a1")
 	made := newLabel(t, labelled, "k1", "Travel")
 	sam := newContact(t, labelled, "k4", "sam@home.example")
+	noted := threadstest.New(t, "a1")
+	note := savedMessage(t, noted, "k1", aNote("Made up", ""))
 	_, found := searchFor(t, newFinder(t), "roof")
 	apitest.EveryCall(t, "api", map[string]apitest.Reply{
 		"startup":     send(t, caller, getStartup, claims()),
@@ -32,6 +34,7 @@ func TestEveryCallsReply(t *testing.T) {
 			fmt.Sprintf(`{"threads":[{"id":%q,"place":"day","arrived":1,"timer":{"at":"2027-01-08T18:00:00Z","values":{"next":{"id":"now"},"what":"a"}}},{"id":%q,"seen":false}]}`, stored.ThreadID, madeUpThread)),
 		"modifyMessages":   markMessages(t, newReader(t, w), "a1", "k2", marksOf(stored.ThreadID, true, stored.MessageID)),
 		"createMessage":    writes(t, newWriter(t, threadstest.New(t, "a1")), "a1", "k1", aNote("Made up", "")),
+		"changeMessage":    changes(t, newWriter(t, noted), "a1", note.MessageId, "k2", aChange(note.Version, "Made up again")),
 		"search":           found,
 		"createLabel":      labelCall(t, labelled, postLabel, "", "k2", `{"name":"Shops"}`),
 		"listLabels":       labelCall(t, labelled, getLabels, "", "", ""),
@@ -57,7 +60,7 @@ func TestEveryCallsReply(t *testing.T) {
 // rdk asks the handler for the body of each error that no method answered.
 func TestEveryCallsErrors(t *testing.T) {
 	handler := newHandler(t)
-	for _, operation := range []string{"startup", "words", "listThreads", "getThread", "getContent", "linkFiles", "modifyThreads", "modifyMessages", "createMessage", "search",
+	for _, operation := range []string{"startup", "words", "listThreads", "getThread", "getContent", "linkFiles", "modifyThreads", "modifyMessages", "createMessage", "changeMessage", "search",
 		"listLabels", "createLabel", "renameLabel", "deleteLabel", "restoreLabel", "listRules", "listDefaultRules", "listRuleParts", "createRule", "changeRule", "deleteRule",
 		"listContacts", "createContact", "changeContact", "deleteContact", "findContact", "checkLimits",
 	} {

@@ -50,6 +50,18 @@ func Of(envelope contract.Envelope, content contract.Content) []Chunk {
 	return all
 }
 
+// Others gives the keys that other versions of a message can have, and these chunks of it don't. None of those versions had more
+// chunks than this.
+func Others(of []Chunk, most int64) []string {
+	var keys []string
+	for i := range most {
+		keys = append(keys, strconv.FormatInt(i, 10))
+	}
+	return slices.DeleteFunc(append(keys, subjectKey), func(key string) bool {
+		return slices.ContainsFunc(of, func(c Chunk) bool { return c.Key == key })
+	})
+}
+
 // first is the start of a text, up to so many characters.
 func first(most int, text string) string {
 	count := 0

@@ -53,7 +53,7 @@ in test. It moves some of goals 6, 10 and 12 ahead of the rest.
 | 5 | Have your own rules label and move new mail. Through the API at first, and not in the app | [6.14, 6.15, 6.23 and 6.18](#your-own-rules-first) | |
 | 6 | Put a thread off until a date, have a rule mark it seen as it moves, and search | [The rest of goal 6](#goal-6-find-things): 6.12, 6.25 to 6.27 and 6.2 to 6.4 (done), 6.6, 6.8, 6.24 and the others, with 6.5 and 6.29 last | |
 | 7 | Read a summary of each conversation | [Goal 7](#goal-7-summaries) | |
-| 8 | Write, change and delete a note of your own, in any thread | 11.8, 11.1 with 11.7, 11.2, and note 11.4 | |
+| 8 | Write and change a note of your own, in any thread | 11.8, 11.1 with 11.7, 11.2, and note 11.4 | |
 | 9 | Write drafts, reply and send | [Goal 12](#goal-12-sending), from 12.1 to 12.5 | [R34](RDK-REQUIREMENTS.md#goal-12-sending), for 12.10 only |
 
 - **"Goal 6 is our priority now, then 7, ... and finally back to Web"** (the owner, 2027-01-01, 14:01). So 6 and 7 are
@@ -111,7 +111,7 @@ files go one at a time:
 | 2 | 6.25 🔑 | Bringing it back that day, by a starting rule. It brings the `jobs` Lambda and its first schedule, which were to come with 6.5. **Done in test (2027-01-01)** | 6.12 |
 | 3 | 6.26 | Rules for a thread that has moved, which can mark it read, so that archiving can do that too. **Done in test (2027-01-01)** | 6.25 |
 | 4 | 11.1, with 11.7 | Writing a note, and the rules that give it its thread. **Done in test (2027-01-02)** | 6.1 |
-| 5 | 11.2 | Changing, deleting and restoring one | 11.1 |
+| 5 | 11.2 | Changing one. Deleting and restoring one are **superseded** (the owner, 2027-01-02) | 11.1 |
 | 6 | 11.3 | Next steps, which stay open until they are done | 11.1 |
 | 7 | 6.24 | The preview of a rule | |
 | Any time | 6.27 | **Done in test (2027-01-01).** Telling the app what a rule can be made of, so that its editor for rules (Web 12) can offer that. Web 12 waits for it | |
@@ -650,7 +650,8 @@ page read a 401: the web app's own login is the first to send a real one.
 
 **11.1 to 11.4, and 11.7, were to come before the rest of search. They [are here again](#the-order-from-here)** (the owner, 2027-01-01).
 
-**Done when** you can write, correct and delete a note in any thread, and give it a next step. **Needed from rdk:** nothing new.
+**Done when** you can write and correct a note in any thread, and give it a next step. Deleting one is
+**superseded** (the owner, 2027-01-02): you move its thread to `trash`. **Needed from rdk:** nothing new.
 
 **This is where creating a message of any type is built** (the owner, 2027-01-02): "This should be creating _messages_, not
 just _emails_". Goal 12 adds only what sending needs. The order is 11.8, 11.1 with 11.7, 11.2 and 11.4, and then
@@ -661,7 +662,7 @@ just _emails_". Goal 12 adds only what sending needs. The order is 11.8, 11.1 wi
 | --- | --- | --- | --- |
 | 11.8 | core | **Done in test (2027-01-02).** [`compose`](architecture/TYPE-CONTRACT.md#a-form-to-create-one) in the manifest: that a user can create a message of the type, what the form needs, its words, and whether finishing it saves or sends. Startup gives it, and says [which types each account can create](architecture/PROTOCOL.md#message-types). With `sample`, which sends, and the private `sampleNote`, which saves and is for 11.1. Until 12.4, startup says `notYet` for a type that sends | A client can make the form for `sample` from what startup and the words say, and nothing else. A manifest that breaks the rules for private types is refused |
 | 11.1 | core | `POST /messages`, with a private version of the `sample` type. **Done in test (2027-01-02).** It came in two PRs: storing such a message, then the call, with 11.7 | [Every rule for private types](architecture/TYPE-CONTRACT.md#private-types) holds, and one written after the restore point [survives a restore](architecture/DATA-MODEL.md#backup-restore-and-export) |
-| 11.2 | core | [Changing, deleting and restoring one](architecture/CLIENT-NEEDS.md#changing-and-deleting-a-note) | Two devices changing the same note: the second is told |
+| 11.2 | core | [Changing one](architecture/CLIENT-NEEDS.md#changing-and-deleting-a-note). **Built, and not yet tried in test.** It comes in two PRs: the call, with search, and then `message.changed` as a trigger for rules. Deleting and restoring one are **superseded** (the owner, 2027-01-02), as only rules delete for good | Two devices changing the same note: the second is told. A search finds the new words, and not the old |
 | 11.3 | core | [`untilDone`](architecture/ORGANISING.md#messages-to-be-done): `open` on the thread, and marking done | The open messages [check](architecture/README.md#checks-to-build-in) passes |
 | 11.4 🔑 | note | A manifest for notes, with the icon `pen`, and a function on a schedule (R23) that registers it. Once 11.3 is done, one for next steps too | A client can create both with no change to the client |
 | 11.5 | core | [Rules that add a message](architecture/RULES.md#adding-a-message), on new mail and on mail already here. Needs 6.16 | The [check](architecture/README.md#checks-to-build-in) for one passes. Undoing leaves what you changed or finished |

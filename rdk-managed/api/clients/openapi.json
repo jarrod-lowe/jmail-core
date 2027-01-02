@@ -2553,6 +2553,13 @@
           "about": {
             "$ref": "#/components/schemas/MessageAbout"
           },
+          "canChange": {
+            "description": "Whether what it says can be changed, as somebody wrote it here",
+            "examples": [
+              false
+            ],
+            "type": "boolean"
+          },
           "content": {
             "$ref": "#/components/schemas/MessageContent"
           },
@@ -2578,6 +2585,14 @@
             "examples": [
               "in"
             ],
+            "type": "string"
+          },
+          "editedAt": {
+            "description": "When somebody last changed what it says, in UTC. Left out if nobody did",
+            "examples": [
+              "2026-12-30T00:15:00.123Z"
+            ],
+            "format": "date-time",
             "type": "string"
           },
           "fileCount": {
@@ -2726,7 +2741,8 @@
           "lossy",
           "files",
           "fileCount",
-          "content"
+          "content",
+          "canChange"
         ],
         "type": "object"
       },
@@ -2780,6 +2796,29 @@
           "key",
           "name",
           "state"
+        ],
+        "type": "object"
+      },
+      "MessageChange": {
+        "additionalProperties": false,
+        "description": "What a message is to say",
+        "properties": {
+          "fields": {
+            "$ref": "#/components/schemas/WrittenFields"
+          },
+          "version": {
+            "description": "The version of its content that the person started from",
+            "examples": [
+              "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+            ],
+            "maxLength": 64,
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "fields"
         ],
         "type": "object"
       },
@@ -4724,10 +4763,19 @@
           },
           "thread": {
             "$ref": "#/components/schemas/ListedThread"
+          },
+          "version": {
+            "description": "The version of its content that this request made. Changing it starts from that. Somebody may have changed it since",
+            "examples": [
+              "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+            ],
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
           }
         },
         "required": [
           "messageId",
+          "version",
           "thread"
         ],
         "type": "object"
@@ -6929,7 +6977,7 @@
         }
       ],
       "post": {
-        "description": "For a type whose form has the `finish` `save`, such as a note. Nobody outside the account gets the message, and it is never\nunseen. `fields` has what was filled in, and nothing for a field that is empty.\n\nThe account's rules for the event `message.saved` choose the thread, and the one in `wantedThread` is only what the\nmessage asks for. The answer has the thread that it is in. If the thread that it asks for is gone, it is saved in another.\n\nA repeat with the same `Idempotency-Key` saves no other message, and gives the one that was saved, with its thread as it is\nthen. If that is gone since, it gets a 404. After an error in the 500s, or no answer, the message may have been saved: send\nit again with the same key.\n\nA 400 names each thing that is wrong, and `why` says what: `/type` is `notThere`, or has `noForm`, or is `notYet` possible.\nA field, such as `/fields/text`, is `missing`, `tooLong`, `malformed`, or `notInForm`, as is a `format` that the form\ndoesn't take. A 409 that names `Idempotency-Key` means that the key was used for another request. A 409 with no `fields`\nmeans that other changes kept getting in the way, and nothing was saved: try again. An account that isn't the caller's gets\na 404.\n",
+        "description": "For a type whose form has the `finish` `save`, such as a note. Nobody outside the account gets the message, and it is never\nunseen. `fields` has what was filled in, and nothing for a field that is empty.\n\nThe account's rules for the event `message.saved` choose the thread, and the one in `wantedThread` is only what the\nmessage asks for. The answer has the thread that it is in. If the thread that it asks for is gone, it is saved in another.\n\nA repeat with the same `Idempotency-Key` saves no other message, and gives the one that was saved, with its thread as it is\nthen, and the `version` that it was saved with. If that is gone since, it gets a 404. After an error in the 500s, or no answer, the message may have been saved: send\nit again with the same key.\n\nA 400 names each thing that is wrong, and `why` says what: `/type` is `notThere`, or has `noForm`, or is `notYet` possible.\nA field, such as `/fields/text`, is `missing`, `tooLong`, `malformed`, or `notInForm`, as is a `format` that the form\ndoesn't take. A 409 that names `Idempotency-Key` means that the key was used for another request. A 409 with no `fields`\nmeans that other changes kept getting in the way, and nothing was saved: try again. An account that isn't the caller's gets\na 404.\n",
         "operationId": "createMessage",
         "parameters": [
           {
@@ -6956,7 +7004,7 @@
                 }
               }
             },
-            "description": "The message's ID, and its thread as it is now",
+            "description": "The message's ID, the version of its content, and its thread as it is now",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/NoStore"
@@ -6993,6 +7041,85 @@
           }
         ],
         "summary": "Saves a message that somebody wrote",
+        "tags": [
+          "client"
+        ]
+      }
+    },
+    "/v1/accounts/{acct}/messages/{message}": {
+      "parameters": [
+        {
+          "$ref": "#/components/parameters/Account"
+        },
+        {
+          "$ref": "#/components/parameters/Message"
+        }
+      ],
+      "patch": {
+        "description": "Only for a message with `canChange`, such as a note. `fields` has all that it is to say, as for a new one, and not only what\nis different. The message keeps its time and its thread, and gets an `editedAt`. If it says just that already, nothing\nchanges.\n\n`version` is the version of its content that the person started from. If it has another by now, as somebody changed it on\nanother device, nothing is saved over that, and the answer is a 409 that names `/version`.\n\nA repeat with the same `Idempotency-Key` changes nothing, and gives the same `version` as the first time, with the thread as\nit is then. After an error in the 500s, or no answer, the message may have been changed: send it again with the same key.\n\nA 400 names each thing that is wrong, as for a new message, where `/type` is the message's type. One that names `message` in the path is for a message that\nnobody wrote here, which can't be changed. A 409 that names `Idempotency-Key` means that the key was used for another\nrequest. A 409 with no `fields` means that other changes kept getting in the way, and nothing was changed: try again. A\nmessage that isn't there gets a 404, and so does an account that isn't the caller's.\n",
+        "operationId": "changeMessage",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MessageChange"
+              }
+            }
+          },
+          "description": "What it is to say",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedMessage"
+                }
+              }
+            },
+            "description": "The message's ID, the version that it has with this change, and its thread as it is now",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/NoLogin"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooMany"
+          },
+          "500": {
+            "$ref": "#/components/responses/Failed"
+          }
+        },
+        "security": [
+          {
+            "login": [
+              "api"
+            ]
+          }
+        ],
+        "summary": "Changes what a message that somebody wrote here says",
         "tags": [
           "client"
         ]

@@ -23,6 +23,7 @@ import (
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/commit"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/intake"
 	"github.com/jarrod-lowe/jmail-core/internal/kernel/threads/threadstest"
+	"github.com/jarrod-lowe/jmail-core/internal/madeup/madeuptype"
 	"github.com/jarrod-lowe/jmail-core/internal/rows"
 	"github.com/jarrod-lowe/jmail-core/internal/titantest"
 	"github.com/jarrod-lowe/jmail-core/internal/vectortest"
@@ -40,6 +41,7 @@ const (
 type world struct {
 	*threadstest.World
 	t       *testing.T
+	written int // how many notes were saved or changed
 	vectors *vectortest.Vectors
 	titan   *titantest.Titan
 	own     aws.Config // the limit one-account
@@ -125,6 +127,12 @@ func setNames(t *testing.T) {
 // index gives the function a message with this body, and what it logged. Nothing that it says may have any of "secret" in it.
 func index(t *testing.T, caller limits.Limits, body string) (lines []map[string]any, err error) {
 	t.Helper()
+	return indexTry(t, caller, body, 1)
+}
+
+// indexTry is index, for a message that comes this often with that.
+func indexTry(t *testing.T, caller limits.Limits, body string, try int) (lines []map[string]any, err error) {
+	t.Helper()
 	setNames(t)
 	var happened Happened
 	if err := json.Unmarshal([]byte(body), &happened); err != nil {
@@ -138,7 +146,7 @@ func index(t *testing.T, caller limits.Limits, body string) (lines []map[string]
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = handler.Index(t.Context(), queue.Message[Happened]{Body: happened}, caller)
+	err = handler.Index(t.Context(), queue.Message[Happened]{Body: happened, Try: try}, caller)
 	said := strings.ToLower(log.String())
 	if err != nil {
 		said += strings.ToLower(err.Error())
@@ -368,7 +376,7 @@ func TestAStoredMessageGivesOneEvent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	definition := defined(t)
+	definition := defined(t, "message-stored")
 	var events []string
 	for _, item := range reply.Items {
 		if row := plain(item); definition.wants(t, row) {
@@ -396,6 +404,230 @@ func TestAStoredMessageGivesOneEvent(t *testing.T) {
 	}
 }
 
+// writes saves a note of u1's in the account, or makes one say something else.
+func (w *world) writes(subject, text string, was *intake.Committed) intake.Committed {
+	w.t.Helper()
+	w.written++
+	in := intake.New(w.Config, w.Config, threadstest.Table, threadstest.Bucket, "a1")
+	writing := intake.Writing{Key: fmt.Sprint("writes", w.written), User: "u1", Subject: subject, Text: text}
+	var got intake.Committed
+	var err error
+	if was == nil {
+		got, err = in.Save(w.t.Context(), commit.Nobody, madeuptype.Manifest(madeuptype.Note), writing)
+	} else {
+		got, err = in.Change(w.t.Context(), commit.Nobody, intake.Changing{Writing: writing, Message: was.MessageID, From: was.Version})
+	}
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	return got
+}
+
+// has is what the index has of a message: the body of the vector with the text, and the keys of them all.
+func (w *world) has(message string) (body string, chunks []string) {
+	for key, vector := range w.vectors.Stored("a1-v1") {
+		if chunk, ok := strings.CutPrefix(key, message+"#"); ok {
+			chunks = append(chunks, chunk)
+			if chunk == "0" {
+				body, _ = vector.Metadata["body"].(string)
+			}
+		}
+	}
+	slices.Sort(chunks)
+	return body, chunks
+}
+
+const changed = `{"account":"a1","commit":"c2","correlationId":"d1","events":[{"name":"message.changed","messageId":%q}]}`
+
+// The index has what the message says now, and nothing of what it said.
+func TestAChangedMessageIsIndexedAgain(t *testing.T) {
+	w := newWorld(t)
+	long := strings.TrimSpace(strings.Repeat(strings.Repeat("Made up ", 400)+"\n\n", 3))
+	note := w.writes("A subject", long, nil)
+	check := func(what, event, want string, keys ...string) {
+		t.Helper()
+		if _, err := index(t, w, fmt.Sprintf(event, note.MessageID)); err != nil {
+			t.Fatal(err)
+		}
+		if body, has := w.has(note.MessageID); body != want || !slices.Equal(has, keys) {
+			t.Errorf("%s: the index has %.20q in %q", what, body, has)
+		}
+	}
+	check("new", stored, long, "0", "1", "2", "subject")
+	if w.vectors.Asked("DeleteVectors") != 0 {
+		t.Error("it removes vectors of a message that was never changed")
+	}
+	note = w.writes("", "short", &note)
+	check("changed", changed, "short", "0")
+	asked := len(w.titan.Texts())
+	check("the same event again", changed, "short", "0")
+	check("the event of the saving, late", stored, "short", "0")
+	if len(w.titan.Texts()) != asked {
+		t.Error("it paid for the same text twice")
+	}
+	if mark := w.mark(note.MessageID); mark["envelope"] == nil || mark["content"] != nil {
+		t.Errorf("the mark is %v", mark)
+	}
+	note = w.writes("Another", "other", &note)
+	check("with a subject again", changed, "other", "0", "subject")
+}
+
+// A mark from before there were versions in them.
+func TestAMarkWithoutAVersion(t *testing.T) {
+	w := newWorld(t)
+	note := w.writes("", "one", nil)
+	for _, message := range []string{note.MessageID, w.says("a", "b", nil)} {
+		if _, err := index(t, w, fmt.Sprintf(stored, message)); err != nil {
+			t.Fatal(err)
+		}
+		mark := w.mark(message)
+		delete(mark, "envelope")
+		w.Put(mark)
+		if lines, err := index(t, w, fmt.Sprintf(stored, message)); err != nil || len(lines) != 1 || lines[0]["msg"] != "a message is indexed already" {
+			t.Errorf("it logged %v, with the error %v", lines, err)
+		}
+	}
+	w.writes("", "two", &note)
+	if _, err := index(t, w, fmt.Sprintf(changed, note.MessageID)); err != nil {
+		t.Fatal(err)
+	}
+	if body, _ := w.has(note.MessageID); body != "two" {
+		t.Errorf("the index has %q", body)
+	}
+}
+
+// Whoever is slower leaves the text as it is now, also if the faster one has marked the message before or after.
+func TestAMessageThatChangesWhileItIsIndexed(t *testing.T) {
+	for name, at := range map[string]string{"before it stores the old text": "PutVectors", "after that": "DeleteVectors"} {
+		for _, other := range []bool{false, true} { // whether another indexes the new version meanwhile
+			t.Run(fmt.Sprintf("%s, %t", name, other), func(t *testing.T) {
+				w := newWorld(t)
+				note := w.writes("", "one", nil)
+				note = w.writes("", "two", &note)
+				done := false
+				w.vectors.Before = func(r vectortest.Request) {
+					if r.Operation != at || done {
+						return
+					}
+					done = true
+					w.writes("", "three", &note)
+					if other {
+						if _, err := index(t, w, fmt.Sprintf(changed, note.MessageID)); err != nil {
+							t.Error(err)
+						}
+					}
+				}
+				if _, err := index(t, w, fmt.Sprintf(changed, note.MessageID)); err != nil {
+					t.Fatal(err)
+				}
+				if body, keys := w.has(note.MessageID); !done || body != "three" || !slices.Equal(keys, []string{"0"}) {
+					t.Errorf("the index has %q in %q", body, keys)
+				}
+			})
+		}
+	}
+}
+
+// The slower one has put the old text there, and fails once the faster one has marked the new. Its next try can't go by that mark.
+func TestAnOldTextThatIsLeftBehindGoesWithTheNextTry(t *testing.T) {
+	w := newWorld(t)
+	note := w.writes("", "one", nil)
+	note = w.writes("", "two", &note)
+	fails, mayDo := false, w.vectors.Refuse
+	w.vectors.Refuse = func(r vectortest.Request) string {
+		if fails && r.Operation == "DeleteVectors" {
+			return "InternalServerException"
+		}
+		return mayDo(r)
+	}
+	w.vectors.Before = func(r vectortest.Request) {
+		if r.Operation != "PutVectors" || fails {
+			return
+		}
+		w.vectors.Before = nil
+		note = w.writes("", "three", &note)
+		if _, err := index(t, w, fmt.Sprintf(changed, note.MessageID)); err != nil {
+			t.Error(err)
+		}
+		fails = true
+	}
+	event := fmt.Sprintf(changed, note.MessageID)
+	if _, err := index(t, w, event); err == nil {
+		t.Fatal("it doesn't fail")
+	}
+	if body, _ := w.has(note.MessageID); body != "two" {
+		t.Fatalf("the index has %q, so this tests nothing", body)
+	}
+	fails = false
+	if _, err := indexTry(t, w, event, 2); err != nil {
+		t.Fatal(err)
+	}
+	if body, _ := w.has(note.MessageID); body != "three" {
+		t.Errorf("the index has %q", body)
+	}
+}
+
+// A message can say again what it said before, and then its content has the same version as before.
+func TestAMessageThatIsChangedBackWhileItIsIndexed(t *testing.T) {
+	w := newWorld(t)
+	note := w.writes("", "one", nil)
+	first := note.Version
+	event := fmt.Sprintf(changed, note.MessageID)
+	w.vectors.Before = func(r vectortest.Request) {
+		if r.Operation != "PutVectors" {
+			return
+		}
+		w.vectors.Before = nil
+		note = w.writes("A subject", strings.Repeat(strings.Repeat("Made up ", 400)+"\n\n", 3), &note)
+		if _, err := index(t, w, event); err != nil {
+			t.Error(err)
+		}
+		if _, keys := w.has(note.MessageID); len(keys) < 3 {
+			t.Errorf("the index has only %q, so this tests nothing", keys)
+		}
+		note = w.writes("", "one", &note)
+	}
+	for range 2 { // the event of the saving, and that of the last change
+		if _, err := index(t, w, event); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if body, keys := w.has(note.MessageID); note.Version != first || body != "one" || !slices.Equal(keys, []string{"0"}) {
+		t.Errorf("the index has %q in %q", body, keys)
+	}
+}
+
+func TestAChangedMessageGivesOneEvent(t *testing.T) {
+	w := newWorld(t)
+	note := w.writes("", "secret", nil)
+	w.writes("", "secret too", &note)
+	reply, err := dynamodb.NewFromConfig(w.Config).Scan(t.Context(), &dynamodb.ScanInput{TableName: aws.String(threadstest.Table)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	definition := defined(t, "message-changed")
+	var events []string
+	for _, item := range reply.Items {
+		if row := plain(item); definition.wants(t, row) {
+			events = append(events, definition.write(t, row))
+		}
+	}
+	if len(events) != 1 || strings.Contains(events[0], "secret") {
+		t.Fatalf("the events are %q", events)
+	}
+	var happened Happened
+	if err := json.Unmarshal([]byte(events[0]), &happened); err != nil {
+		t.Fatal(err)
+	}
+	want := Event{Name: "message.changed", Type: madeuptype.Note, MessageID: note.MessageID, ThreadID: note.ThreadID}
+	if happened.Account != "a1" || happened.Commit == "" || !slices.Equal(happened.Events, []Event{want}) {
+		t.Errorf("the event is %+v", happened)
+	}
+	if lines, err := index(t, w, events[0]); err != nil || len(lines) != 2 || lines[1]["message"] != note.MessageID {
+		t.Errorf("the function logs %v, with the error %v", lines, err)
+	}
+}
+
 // event is what rdk made of the event in rdk/main.yaml, as far as that uses it.
 type event struct {
 	Name   string   `json:"event"`
@@ -415,7 +647,7 @@ type event struct {
 	} `json:"reshape"`
 }
 
-func defined(t *testing.T) event {
+func defined(t *testing.T, name string) event {
 	t.Helper()
 	data, err := os.ReadFile("../../rdk-managed/table-relay/tables/main.json")
 	if err != nil {
@@ -428,14 +660,14 @@ func defined(t *testing.T) event {
 		t.Fatal(err)
 	}
 	for _, e := range settings.Events {
-		if e.Name == "message-stored" {
+		if e.Name == name {
 			if !slices.Equal(e.On, []string{"added"}) || len(e.Filter.New) == 0 {
 				t.Fatal("it isn't only for some of the rows that are added")
 			}
 			return e
 		}
 	}
-	t.Fatal("no event is called message-stored")
+	t.Fatalf("no event is called %s", name)
 	return event{}
 }
 

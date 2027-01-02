@@ -88,6 +88,9 @@ func TestReadGivesAMessageAsItIs(t *testing.T) {
 		!got.Suspect || !got.Truncated || !got.Lossy || got.FileCount != 2 {
 		t.Errorf("the message is %+v", got)
 	}
+	if got.CanChange || !got.EditedAt.IsZero() || got.Vectors != 1 {
+		t.Errorf("whether it can change is %t, and it changed at %s and has %d vectors", got.CanChange, got.EditedAt, got.Vectors)
+	}
 }
 
 func TestReadManyMessages(t *testing.T) {

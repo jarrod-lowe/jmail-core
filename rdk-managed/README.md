@@ -416,6 +416,7 @@ What cannot be sent comes back. Read such a message only if you may see the tabl
 A change stays in the table's stream for 24 hours. **If the relay has not read it by then, it gives no event.**
 The two queues go with the table's last event, and with the table. So see that they are empty first.
 
+- `main` sends `message-changed` to `events`, for a row that is added
 - `main` sends `message-stored` to `events`, for a row that is added
 
 ## Events that queues get
@@ -476,7 +477,7 @@ in place of the ids. Some of the events then come twice.
 
 The queue of records goes with the queue's last connection to a bus, and with the queue. So see that it is empty first.
 
-- `index` gets `message-stored` from `events`
+- `index` gets `message-stored`, `message-changed` from `events`
 
 ## Bootstrap
 
@@ -989,6 +990,7 @@ An API with a domain name answers at AWS's own address too, which its functions 
 - Call: `renameLabel, PATCH /v1/accounts/{acct}/labels/{label}, to api, for a login to people with the scope api`
 - Call: `restoreLabel, POST /v1/accounts/{acct}/labels:restore, to api, for a login to people with the scope api`
 - Call: `createMessage, POST /v1/accounts/{acct}/messages, to api, for a login to people with the scope api`
+- Call: `changeMessage, PATCH /v1/accounts/{acct}/messages/{message}, to api, for a login to people with the scope api`
 - Call: `getContent, GET /v1/accounts/{acct}/messages/{message}/content/{version}, to api, for a login to people with the scope api`
 - Call: `modifyMessages, POST /v1/accounts/{acct}/messages:modify, to api, for a login to people with the scope api`
 - Call: `listRules, GET /v1/accounts/{acct}/rules, to api, for a login to people with the scope api`
@@ -1091,10 +1093,10 @@ the function may not get them any more. Put the definition back, and deploy.
 
 ### index Queue
 
-- Description: Messages that were stored, waiting to be made ready for search
+- Description: Messages that were stored or changed, waiting to be made ready for search
 - Function: `enrich`
 - Method: `Index, for a Happened`
-- Events: message-stored from events
+- Events: message-stored, message-changed from events
 - Connected from: nothing
 
 ### work Queue
@@ -1258,7 +1260,7 @@ Connected from:
 Connected from:
 
 - smoke (deploy-tests)
-  - Settings: `calls: ["getClient","startup","words","listThreads","getThread","getContent","linkFiles","modifyThreads","modifyMessages","createMessage","search","listLabels","createLabel","renameLabel","deleteLabel","restoreLabel","listRules","listDefaultRules","listRuleParts","createRule","changeRule","deleteRule","listContacts","createContact","changeContact","deleteContact","findContact","checkLimits","checkAccountLimits","putMadeUpRows","putBrowserRows","resolveAddresses","putManifest","prepareMessage","commitMessage"]`
+  - Settings: `calls: ["getClient","startup","words","listThreads","getThread","getContent","linkFiles","modifyThreads","modifyMessages","createMessage","changeMessage","search","listLabels","createLabel","renameLabel","deleteLabel","restoreLabel","listRules","listDefaultRules","listRuleParts","createRule","changeRule","deleteRule","listContacts","createContact","changeContact","deleteContact","findContact","checkLimits","checkAccountLimits","putMadeUpRows","putBrowserRows","resolveAddresses","putManifest","prepareMessage","commitMessage"]`
 
 Published for other projects:
 
@@ -1316,9 +1318,11 @@ Connected from:
 Connected from:
 
 - index (queue)
-  - Settings: `events: ["message-stored"]`
+  - Settings: `events: ["message-stored","message-changed"]`
 - main (dynamodb-table)
   - Settings: `event: message-stored`, `filter: {"new":{"PK":[{"ends_with":"#LOG"}],"eventNames":[{"has_item":"message.stored"}]}}`, `on: ["added"]`, `reshape: {"account":"${new.account}","commit":"${new.commit}","correlationId":"${new.correlationId}","events":"${new.events}"}`
+- main (dynamodb-table)
+  - Settings: `event: message-changed`, `filter: {"new":{"PK":[{"ends_with":"#LOG"}],"eventNames":[{"has_item":"message.changed"}]}}`, `on: ["added"]`, `reshape: {"account":"${new.account}","commit":"${new.commit}","correlationId":"${new.correlationId}","events":"${new.events}"}`
 
 ### files (s3-bucket)
 
@@ -1348,7 +1352,7 @@ Connects to:
 - enrich (lambda)
   - Settings: `message: { type: Happened }`
 - events (event-bus)
-  - Settings: `events: ["message-stored"]`
+  - Settings: `events: ["message-stored","message-changed"]`
 
 ### ingest (lambda)
 
@@ -1453,6 +1457,8 @@ Connects to:
 
 - events (event-bus)
   - Settings: `event: message-stored`, `filter: {"new":{"PK":[{"ends_with":"#LOG"}],"eventNames":[{"has_item":"message.stored"}]}}`, `on: ["added"]`, `reshape: {"account":"${new.account}","commit":"${new.commit}","correlationId":"${new.correlationId}","events":"${new.events}"}`
+- events (event-bus)
+  - Settings: `event: message-changed`, `filter: {"new":{"PK":[{"ends_with":"#LOG"}],"eventNames":[{"has_item":"message.changed"}]}}`, `on: ["added"]`, `reshape: {"account":"${new.account}","commit":"${new.commit}","correlationId":"${new.correlationId}","events":"${new.events}"}`
 
 Connected from:
 
@@ -1535,7 +1541,7 @@ Connected from:
 Connects to:
 
 - core (http-api)
-  - Settings: `calls: ["getClient","startup","words","listThreads","getThread","getContent","linkFiles","modifyThreads","modifyMessages","createMessage","search","listLabels","createLabel","renameLabel","deleteLabel","restoreLabel","listRules","listDefaultRules","listRuleParts","createRule","changeRule","deleteRule","listContacts","createContact","changeContact","deleteContact","findContact","checkLimits","checkAccountLimits","putMadeUpRows","putBrowserRows","resolveAddresses","putManifest","prepareMessage","commitMessage"]`
+  - Settings: `calls: ["getClient","startup","words","listThreads","getThread","getContent","linkFiles","modifyThreads","modifyMessages","createMessage","changeMessage","search","listLabels","createLabel","renameLabel","deleteLabel","restoreLabel","listRules","listDefaultRules","listRuleParts","createRule","changeRule","deleteRule","listContacts","createContact","changeContact","deleteContact","findContact","checkLimits","checkAccountLimits","putMadeUpRows","putBrowserRows","resolveAddresses","putManifest","prepareMessage","commitMessage"]`
   - Receives: `RDK_API_CORE_URL`
 - people (user-pool)
   - Settings: `test_login: tester`

@@ -137,7 +137,7 @@ type Calls interface {
 	// message asks for. The answer has the thread that it is in. If the thread that it asks for is gone, it is saved in another.
 	//
 	// A repeat with the same `Idempotency-Key` saves no other message, and gives the one that was saved, with its thread as it is
-	// then. If that is gone since, it gets a 404. After an error in the 500s, or no answer, the message may have been saved: send
+	// then, and the `version` that it was saved with. If that is gone since, it gets a 404. After an error in the 500s, or no answer, the message may have been saved: send
 	// it again with the same key.
 	//
 	// A 400 names each thing that is wrong, and `why` says what: `/type` is `notThere`, or has `noForm`, or is `notYet` possible.
@@ -146,6 +146,24 @@ type Calls interface {
 	// means that other changes kept getting in the way, and nothing was saved: try again. An account that isn't the caller's gets
 	// a 404.
 	CreateMessage(ctx context.Context, request CreateMessageRequest, caller limits.Limits) (CreateMessageReply, error)
+
+	// ChangeMessage answers PATCH /v1/accounts/{acct}/messages/{message}.
+	//
+	// Only for a message with `canChange`, such as a note. `fields` has all that it is to say, as for a new one, and not only what
+	// is different. The message keeps its time and its thread, and gets an `editedAt`. If it says just that already, nothing
+	// changes.
+	//
+	// `version` is the version of its content that the person started from. If it has another by now, as somebody changed it on
+	// another device, nothing is saved over that, and the answer is a 409 that names `/version`.
+	//
+	// A repeat with the same `Idempotency-Key` changes nothing, and gives the same `version` as the first time, with the thread as
+	// it is then. After an error in the 500s, or no answer, the message may have been changed: send it again with the same key.
+	//
+	// A 400 names each thing that is wrong, as for a new message, where `/type` is the message's type. One that names `message` in the path is for a message that
+	// nobody wrote here, which can't be changed. A 409 that names `Idempotency-Key` means that the key was used for another
+	// request. A 409 with no `fields` means that other changes kept getting in the way, and nothing was changed: try again. A
+	// message that isn't there gets a 404, and so does an account that isn't the caller's.
+	ChangeMessage(ctx context.Context, request ChangeMessageRequest, caller limits.Limits) (ChangeMessageReply, error)
 
 	// GetContent answers GET /v1/accounts/{acct}/messages/{message}/content/{version}.
 	//
@@ -1905,7 +1923,7 @@ type CreateMessageReply interface {
 
 // CreateMessage200 is the answer 200 to POST /v1/accounts/{acct}/messages.
 //
-// The message's ID, and its thread as it is now
+// The message's ID, the version of its content, and its thread as it is now
 type CreateMessage200 struct {
 	// The reply says what is in somebody's mail, so nothing on the way may keep it
 	CacheControl CreateMessage200CacheControl
@@ -2023,6 +2041,150 @@ type CreateMessage500 struct {
 func (r CreateMessage500) replyCreateMessage() httpapi.Reply {
 	return httpapi.Reply{
 		Schema:      "reply.CreateMessage500",
+		Status:      500,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// ChangeMessageRequest is a request to PATCH /v1/accounts/{acct}/messages/{message}, checked against the API's document.
+type ChangeMessageRequest struct {
+	Caller httpapi.Login `json:"-"`
+	// The ID of the account that the call is for
+	Acct string
+	// The ID of the message
+	Message string
+	// The client makes up a random one for each new request, and sends the same one to repeat it. It is kept apart for
+	// each account
+	IdempotencyKey string
+	// What it is to say
+	Body MessageChange
+}
+
+// ChangeMessageReply is an answer to PATCH /v1/accounts/{acct}/messages/{message}: ChangeMessage200, ChangeMessage400, ChangeMessage401, ChangeMessage403, ChangeMessage404, ChangeMessage409, ChangeMessage429 or ChangeMessage500.
+type ChangeMessageReply interface {
+	replyChangeMessage() httpapi.Reply
+}
+
+// ChangeMessage200 is the answer 200 to PATCH /v1/accounts/{acct}/messages/{message}.
+//
+// The message's ID, the version that it has with this change, and its thread as it is now
+type ChangeMessage200 struct {
+	// The reply says what is in somebody's mail, so nothing on the way may keep it
+	CacheControl ChangeMessage200CacheControl
+	Body         SavedMessage
+}
+
+func (r ChangeMessage200) replyChangeMessage() httpapi.Reply {
+	return httpapi.Reply{
+		Schema: "reply.ChangeMessage200",
+		Status: 200,
+		Headers: []httpapi.Header{
+			{Name: "Cache-Control", Field: "CacheControl", Value: r.CacheControl},
+		},
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// ChangeMessage400 is the answer 400 to PATCH /v1/accounts/{acct}/messages/{message}.
+//
+// The request is not what this document says. The kind is `invalidRequest`
+type ChangeMessage400 struct {
+	Body Error
+}
+
+func (r ChangeMessage400) replyChangeMessage() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.ChangeMessage400",
+		Status:      400,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// ChangeMessage401 is the answer 401 to PATCH /v1/accounts/{acct}/messages/{message}.
+//
+// There is no login token, or it has expired or isn't ours, so AWS refused the request before it reached core
+type ChangeMessage401 struct {
+	Body AWSRefusal
+}
+
+func (r ChangeMessage401) replyChangeMessage() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.ChangeMessage401",
+		Status:      401,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// ChangeMessage403 is the answer 403 to PATCH /v1/accounts/{acct}/messages/{message}.
+//
+// The caller may not make this call, or has no account and the call needs one. The kind is `forbidden`
+type ChangeMessage403 struct {
+	Body Error
+}
+
+func (r ChangeMessage403) replyChangeMessage() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.ChangeMessage403",
+		Status:      403,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// ChangeMessage404 is the answer 404 to PATCH /v1/accounts/{acct}/messages/{message}.
+//
+// There is no such thing, or the caller may not know that there is. The kind is `notFound`
+type ChangeMessage404 struct {
+	Body Error
+}
+
+func (r ChangeMessage404) replyChangeMessage() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.ChangeMessage404",
+		Status:      404,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// ChangeMessage409 is the answer 409 to PATCH /v1/accounts/{acct}/messages/{message}.
+//
+// Things are not as the request takes them to be. The kind is `conflict`
+type ChangeMessage409 struct {
+	Body Error
+}
+
+func (r ChangeMessage409) replyChangeMessage() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.ChangeMessage409",
+		Status:      409,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// ChangeMessage429 is the answer 429 to PATCH /v1/accounts/{acct}/messages/{message}.
+//
+// There are too many requests, so AWS refused this one before it reached core. Try again later
+type ChangeMessage429 struct {
+	Body AWSRefusal
+}
+
+func (r ChangeMessage429) replyChangeMessage() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.ChangeMessage429",
+		Status:      429,
+		ContentType: "application/json", Body: r.Body,
+	}
+}
+
+// ChangeMessage500 is the answer 500 to PATCH /v1/accounts/{acct}/messages/{message}.
+//
+// Core failed. The kind is `serverFail`
+type ChangeMessage500 struct {
+	Body Error
+}
+
+func (r ChangeMessage500) replyChangeMessage() httpapi.Reply {
+	return httpapi.Reply{
+		Schema:      "reply.ChangeMessage500",
 		Status:      500,
 		ContentType: "application/json", Body: r.Body,
 	}

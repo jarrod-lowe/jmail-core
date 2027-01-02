@@ -2,6 +2,61 @@
   "partition_key": "PK",
   "events": [
     {
+      "event": "message-changed",
+      "bus": "events",
+      "on": [
+        "added"
+      ],
+      "filter": {
+        "new": {
+          "PK": {
+            "any": [
+              {
+                "ends_with": "#LOG"
+              }
+            ]
+          },
+          "eventNames": {
+            "any": [
+              {
+                "has_item": {
+                  "S": "message.changed"
+                }
+              }
+            ]
+          }
+        }
+      },
+      "reshape": {
+        "fields": {
+          "account": {
+            "from": [
+              "new",
+              "account"
+            ]
+          },
+          "commit": {
+            "from": [
+              "new",
+              "commit"
+            ]
+          },
+          "correlationId": {
+            "from": [
+              "new",
+              "correlationId"
+            ]
+          },
+          "events": {
+            "from": [
+              "new",
+              "events"
+            ]
+          }
+        }
+      }
+    },
+    {
       "event": "message-stored",
       "bus": "events",
       "on": [

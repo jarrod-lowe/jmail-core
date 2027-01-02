@@ -96,6 +96,101 @@
       ],
       "type": "object"
     },
+    "reply.ChangeMessage200": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.SavedMessage"
+        },
+        "CacheControl": {
+          "enum": [
+            "no-store"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "CacheControl",
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.ChangeMessage400": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.ChangeMessage401": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.AWSRefusal"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.ChangeMessage403": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.ChangeMessage404": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.ChangeMessage409": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.ChangeMessage429": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.AWSRefusal"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
+    "reply.ChangeMessage500": {
+      "properties": {
+        "Body": {
+          "$ref": "#/$defs/schema.Error"
+        }
+      },
+      "required": [
+        "Body"
+      ],
+      "type": "object"
+    },
     "reply.ChangeRule200": {
       "properties": {
         "Body": {
@@ -2276,6 +2371,35 @@
       ],
       "type": "object"
     },
+    "request.ChangeMessage": {
+      "properties": {
+        "Acct": {
+          "maxLength": 64,
+          "pattern": "^[a-z0-9]{1,64}$",
+          "type": "string"
+        },
+        "Body": {
+          "$ref": "#/$defs/schema.MessageChange"
+        },
+        "IdempotencyKey": {
+          "maxLength": 255,
+          "pattern": "^[!-~]{1,255}$",
+          "type": "string"
+        },
+        "Message": {
+          "maxLength": 26,
+          "pattern": "^[a-z2-7]{26}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "Acct",
+        "Message",
+        "IdempotencyKey",
+        "Body"
+      ],
+      "type": "object"
+    },
     "request.ChangeRule": {
       "properties": {
         "Acct": {
@@ -3555,6 +3679,9 @@
         "about": {
           "$ref": "#/$defs/schema.MessageAbout"
         },
+        "canChange": {
+          "type": "boolean"
+        },
         "content": {
           "$ref": "#/$defs/schema.MessageContent"
         },
@@ -3570,6 +3697,10 @@
             "in",
             "out"
           ],
+          "type": "string"
+        },
+        "editedAt": {
+          "format": "date-time",
           "type": "string"
         },
         "fileCount": {
@@ -3652,7 +3783,8 @@
         "lossy",
         "files",
         "fileCount",
-        "content"
+        "content",
+        "canChange"
       ],
       "type": "object"
     },
@@ -3685,6 +3817,24 @@
         "key",
         "name",
         "state"
+      ],
+      "type": "object"
+    },
+    "schema.MessageChange": {
+      "additionalProperties": false,
+      "properties": {
+        "fields": {
+          "$ref": "#/$defs/schema.WrittenFields"
+        },
+        "version": {
+          "maxLength": 64,
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "version",
+        "fields"
       ],
       "type": "object"
     },
@@ -4746,10 +4896,15 @@
         },
         "thread": {
           "$ref": "#/$defs/schema.ListedThread"
+        },
+        "version": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
         }
       },
       "required": [
         "messageId",
+        "version",
         "thread"
       ],
       "type": "object"
