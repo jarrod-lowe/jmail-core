@@ -414,7 +414,8 @@ first, with no second page. [What was agreed](../SEARCH-DESIGN.md#in-production)
 - `completeBackTo` is there if the search didn't look at everything that fits the filters: from then on, it did. To go on from there,
   search again with it as `before`. This was to be called `meaningBackTo`, and is for a list too.
 - `incomplete` is true if over 500 messages, fewer if they are long, or very many threads, fit the filters about threads. Then some that fit may be missing, and
-  there is no `completeBackTo`.
+  there is no `completeBackTo`. With `from` (6.9), it is true only if the senders also have too many: over 500 messages that fit, fewer if they
+  are long, or about 1,000 in the time, whether they fit or not.
 
 The rest is for later: `POST /search` with text, filters, `as` (threads or messages), `sort` (relevance or date) and
 `fields`.

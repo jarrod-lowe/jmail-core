@@ -313,9 +313,18 @@ These are about the thread, and the index has none of them. So core looks up whi
     then the rest by meaning.
   - By meaning, a query names messages that have up to 100 vectors between them, or one message with more, as more could hide some.
     Core reads each message's number of vectors for that.
-- **With over 500, or over 3,000 vectors, core searches as if without these filters, and drops what doesn't fit.** It looks at 300 messages instead of 100,
-  and at 150 vectors for a lookup, and the reply says `incomplete`, without `completeBackTo`. The same goes if even the shortest list has
-  over 1,000 threads. Only `since` makes a list shorter, as a thread with a late message can have early ones too.
+- **With over 500, or over 3,000 vectors, these are too many to name.** The same goes if even the shortest list has over 1,000 threads.
+  Only `since` makes a list shorter, as a thread with a late message can have early ones too.
+- **If there are too many and the search names senders, core starts from the senders' own messages instead** (6.9, agreed with the owner
+  on 2027-01-02), as an archive will have too many. It reads those in the time from
+  [the rows for each address](architecture/DATA-MODEL.md#rows-for-each-address), and keeps the ones in threads that fit. Up to 500 of them,
+  with up to 3,000 vectors, are named as above, and then none is left out.
+  - It reads up to 20 pages of 50 messages, as for a list. With more from the senders in the time, it doesn't know them all, and they are
+    too many.
+  - The place comes first and the sender second, because mail from before 6.7 has no rows for its addresses until 6.5. From the sender,
+    such mail isn't found, and the reply doesn't say so.
+- **If there are still too many, or no sender, core searches as if without the filters about threads, and drops what doesn't fit.** It looks
+  at 300 messages instead of 100, and at 150 vectors for a lookup, and the reply says `incomplete`, without `completeBackTo`.
 - **With no text, the list of a sender's threads leaves out those that don't fit.** It misses none, so it is never `incomplete`.
 - **At the end, each thread is checked again as it then is.**
 

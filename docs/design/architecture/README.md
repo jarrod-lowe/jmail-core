@@ -406,7 +406,7 @@ proposed, except where they appear under [Decisions](#decisions-for-the-owner).
 | Point | Answer |
 | --- | --- |
 | Broad filters | Decision 1 |
-| Label, unseen and flag filters with a search by meaning | **Built (6.8).** Up to 500 matching messages: name them in the filter, 50 a query. More: search as usual, then drop what doesn't match, and say the results may be incomplete. [How](../SEARCH-DESIGN.md#by-place-label-unseen-and-flagged) |
+| Label, unseen and flag filters with a search by meaning | **Built (6.8).** Up to 500 matching messages: name them in the filter, 50 a query. More: name those of the sender, if there is one (6.9). Still more: search as usual, then drop what doesn't match, and say the results may be incomplete. [How](../SEARCH-DESIGN.md#by-place-label-unseen-and-flagged) |
 | Sender and person filters | **Built for senders (6.8).** Exact counts come from that address's own rows, which carry each message's vector count |
 | Changeable fields in the vector index | None, `threadId` included. Core looks it up afterwards |
 | Where vector counts live | One row a day for each account, written in the intake commit |
