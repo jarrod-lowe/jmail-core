@@ -57,7 +57,7 @@ func (h *Handler) Index(ctx context.Context, m queue.Message[Happened], caller l
 		return err
 	}
 	for _, message := range stored {
-		if err := a.add(ctx, message, slog.With("message", message, "correlation_id", m.Body.CorrelationID)); err != nil {
+		if err := a.add(ctx, message, m.Try > 1, slog.With("message", message, "correlation_id", m.Body.CorrelationID)); err != nil {
 			return err
 		}
 	}
@@ -104,8 +104,9 @@ func (h *Handler) open(ctx context.Context, id string, caller limits.Limits) (*a
 }
 
 // add puts a message in the index as it is now. Two can do this at once with two versions of it. Whoever finds that it changed
-// meanwhile does it again, so the last to finish leaves what it says now.
-func (a *account) add(ctx context.Context, id string, log *slog.Logger) error {
+// meanwhile does it again, so the last to finish leaves what it says now. One that fails may have put an older version there after
+// another marked the newer one, so its next try doesn't go by the mark of a message that can change.
+func (a *account) add(ctx context.Context, id string, isRetry bool, log *slog.Logger) error {
 	for again := false; ; again = true {
 		message, err := threads.ReadMessage(ctx, a.messages, a.table, a.id, id)
 		if errors.Is(err, threads.ErrNotFound) { // trying again wouldn't bring it back
@@ -115,7 +116,7 @@ func (a *account) add(ctx context.Context, id string, log *slog.Logger) error {
 		if err != nil {
 			return without("read a message", err)
 		}
-		if !again { // else the mark can be of another that did this, whose vectors were just replaced with older ones
+		if !again && !(isRetry && message.CanChange) {
 			done, err := searchindex.Marked(ctx, a.messages, a.table, a.id, id, message.Version(), !message.EditedAt.IsZero(), a.index)
 			if err != nil {
 				return err

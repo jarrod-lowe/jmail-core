@@ -96,7 +96,8 @@ Built 2027-01-01, step 6.4 of the plan. For each message that is stored, or [cha
    all there. If the message was changed, it then deletes the vectors that only older versions had.
 5. **Marks the message.** If anything fails before that, all of it is done again with the next try.
 6. **Looks whether the message changed meanwhile,** if it is one that can, and then does all of it again. So when two run at once
-   for two versions, the index ends up with what the message says now.
+   for two versions, the index ends up with what the message says now. If one of them fails, its next try doesn't go by the mark,
+   which the other may have written.
 
 - **The log has only IDs, how many vectors there are, and how many tokens Titan counted.**
 - **A message has no limit on its vectors** (the owner, 2027-01-01). The longest `content.json` can make about 750, as long

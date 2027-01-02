@@ -127,6 +127,12 @@ func setNames(t *testing.T) {
 // index gives the function a message with this body, and what it logged. Nothing that it says may have any of "secret" in it.
 func index(t *testing.T, caller limits.Limits, body string) (lines []map[string]any, err error) {
 	t.Helper()
+	return indexTry(t, caller, body, 1)
+}
+
+// indexTry is index, for a message that comes this often with that.
+func indexTry(t *testing.T, caller limits.Limits, body string, try int) (lines []map[string]any, err error) {
+	t.Helper()
 	setNames(t)
 	var happened Happened
 	if err := json.Unmarshal([]byte(body), &happened); err != nil {
@@ -140,7 +146,7 @@ func index(t *testing.T, caller limits.Limits, body string) (lines []map[string]
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = handler.Index(t.Context(), queue.Message[Happened]{Body: happened}, caller)
+	err = handler.Index(t.Context(), queue.Message[Happened]{Body: happened, Try: try}, caller)
 	said := strings.ToLower(log.String())
 	if err != nil {
 		said += strings.ToLower(err.Error())
@@ -519,6 +525,45 @@ func TestAMessageThatChangesWhileItIsIndexed(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// The slower one has put the old text there, and fails once the faster one has marked the new. Its next try can't go by that mark.
+func TestAnOldTextThatIsLeftBehindGoesWithTheNextTry(t *testing.T) {
+	w := newWorld(t)
+	note := w.writes("", "one", nil)
+	note = w.writes("", "two", &note)
+	fails, mayDo := false, w.vectors.Refuse
+	w.vectors.Refuse = func(r vectortest.Request) string {
+		if fails && r.Operation == "DeleteVectors" {
+			return "InternalServerException"
+		}
+		return mayDo(r)
+	}
+	w.vectors.Before = func(r vectortest.Request) {
+		if r.Operation != "PutVectors" || fails {
+			return
+		}
+		w.vectors.Before = nil
+		note = w.writes("", "three", &note)
+		if _, err := index(t, w, fmt.Sprintf(changed, note.MessageID)); err != nil {
+			t.Error(err)
+		}
+		fails = true
+	}
+	event := fmt.Sprintf(changed, note.MessageID)
+	if _, err := index(t, w, event); err == nil {
+		t.Fatal("it doesn't fail")
+	}
+	if body, _ := w.has(note.MessageID); body != "two" {
+		t.Fatalf("the index has %q, so this tests nothing", body)
+	}
+	fails = false
+	if _, err := indexTry(t, w, event, 2); err != nil {
+		t.Fatal(err)
+	}
+	if body, _ := w.has(note.MessageID); body != "three" {
+		t.Errorf("the index has %q", body)
 	}
 }
 
