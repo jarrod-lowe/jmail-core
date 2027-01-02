@@ -73,8 +73,8 @@ it leaves. A new message in a thread leaves its labels as they are.
 
 ### Labels are in the search index
 
-**Not yet: this comes with 6.5** (the owner, 2027-01-02). In 6.8, core looks up which messages have a label and names them in the
-search, [as for places](README.md#open-points-now-settled), which finds all of up to 500.
+**Not yet: this is 6.29, which is done with 6.5** (the owner, 2027-01-02). Since 6.8, core looks up which messages have a label and
+names them in the search, [as for places](../SEARCH-DESIGN.md#by-place-label-unread-and-flagged), which finds all of up to 500.
 
 Narrowing a search is what your own labels are for, so **the search must apply them, not drop results
 afterwards**. Checking them later could lose the right message before its label was looked at.

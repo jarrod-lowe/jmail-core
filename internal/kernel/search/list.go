@@ -14,20 +14,23 @@ import (
 // spam.
 const maxPages = 20
 
-// list gives the threads with messages from the filter's senders, those with the newest such message first. It has no message
+// atATime is how many messages a list takes before it looks at their threads.
+const atATime = 100
+
+// list gives the threads that are as wanted, with messages from the filter's senders, those with the newest such message first. It has no message
 // from before its BackTo, so that whoever goes on from there misses none.
-func (s Search) list(ctx context.Context, filter searchindex.Filter) (Found, error) {
+func (s Search) list(ctx context.Context, filter searchindex.Filter, wanted Wanted) (Found, error) {
 	from := s.newest(filter)
 	var listed []byaddress.Message
 	threads := map[string]lists.Thread{} // with no ID if it isn't shown
 	has := map[string]bool{}             // those that are in the list
 	for more := true; more; {
-		messages, err := from.take(ctx, maxMessages)
+		messages, err := from.take(ctx, atATime)
 		if err != nil {
 			return Found{}, err
 		}
-		more = len(messages) == maxMessages
-		if err := s.look(ctx, messages, threads); err != nil {
+		more = len(messages) == atATime
+		if err := s.look(ctx, messages, wanted, threads); err != nil {
 			return Found{}, err
 		}
 		for _, m := range messages {
@@ -61,8 +64,8 @@ func (s Search) list(ctx context.Context, filter searchindex.Filter) (Found, err
 	return found, nil
 }
 
-// look adds the threads of up to 100 messages to those that are known.
-func (s Search) look(ctx context.Context, messages []byaddress.Message, threads map[string]lists.Thread) error {
+// look adds the threads of some messages to those that are known.
+func (s Search) look(ctx context.Context, messages []byaddress.Message, wanted Wanted, threads map[string]lists.Thread) error {
 	var ids []string
 	for _, m := range messages {
 		if _, known := threads[m.Thread]; !known {
@@ -70,7 +73,7 @@ func (s Search) look(ctx context.Context, messages []byaddress.Message, threads 
 			threads[m.Thread] = lists.Thread{}
 		}
 	}
-	shown, err := s.shown(ctx, ids)
+	shown, err := s.shown(ctx, ids, wanted)
 	for id, thread := range shown {
 		threads[id] = thread
 	}

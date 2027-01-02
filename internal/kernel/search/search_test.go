@@ -131,11 +131,16 @@ func (w *world) run(text string) (Found, string, error) {
 
 func (w *world) runWith(text string, filter searchindex.Filter) (Found, string, error) {
 	w.t.Helper()
+	return w.runAll(text, filter, Wanted{})
+}
+
+func (w *world) runAll(text string, filter searchindex.Filter, wanted Wanted) (Found, string, error) {
+	w.t.Helper()
 	var log bytes.Buffer
 	was := slog.Default()
 	slog.SetDefault(slog.New(slog.NewJSONHandler(&log, nil)))
 	defer slog.SetDefault(was)
-	found, err := w.search.Run(w.t.Context(), text, filter)
+	found, err := w.search.Run(w.t.Context(), text, filter, wanted)
 	if said := log.String() + fmt.Sprint(err); strings.Contains(said, "secret") || text != "" && strings.Contains(said, text) || strings.Contains(said, "@madeup") {
 		w.t.Errorf("it gives away what it shouldn't: %s", said)
 	}

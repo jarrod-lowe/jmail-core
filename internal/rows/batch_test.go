@@ -62,6 +62,26 @@ func TestPutAll(t *testing.T) {
 	}
 }
 
+func TestReadAll(t *testing.T) {
+	table := dynamotest.NewTable(t, dynamotest.Faults{})
+	client := dynamodb.NewFromConfig(table.Config())
+	items := some(250)
+	if err := rows.PutAll(t.Context(), client, "main", items); err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range []int{0, 1, 100, 101, 250} {
+		found, err := rows.ReadAll(t.Context(), client, "main", items[:n], nil)
+		if err != nil || len(found) != n {
+			t.Errorf("of %d rows it reads %d, with the error %v", n, len(found), err)
+		}
+	}
+	if _, err := rows.ReadAll(t.Context(), dynamodb.NewFromConfig(dynamotest.New(t, func(dynamotest.Request) (int, string) {
+		return http.StatusBadRequest, `{"__type":"ValidationException"}`
+	}).Config()), "main", items, nil); err == nil {
+		t.Error("there is no error")
+	}
+}
+
 func TestPutAllGivesUp(t *testing.T) {
 	server := dynamotest.New(t, left)
 	if err := rows.PutAll(t.Context(), dynamodb.NewFromConfig(server.Config()), "main", some(3)); err == nil {
