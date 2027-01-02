@@ -270,7 +270,7 @@ has none, and [`times`](MODULES.md#times) is given one.
   its thread actions are skipped.
 - **In `time.comes` and `thread.moved` there is no message,** so a rule there can only label, move, set a timer, notify
   and delete (proposed). That it can't mark anything is **superseded** (6.26): it can mark the thread, with
-  [`setThread`](#marking-a-thread-read-or-unread). `holdMessage` is only for `message.preSend`. So far, a rule for either can run
+  [`setThread`](#marking-a-thread-seen-or-unseen). `holdMessage` is only for `message.preSend`. So far, a rule for either can run
   `thread`, `timer`, `times` and `account`, and move, label, mark and set a timer (6.20).
 
 **A rule that ends early lets a wider one below act.** If the module that reads bills fails, "Newsletters" might archive
@@ -517,7 +517,7 @@ use it for anything, and [doesn't stop a risky one](#what-core-doesnt-stop).
 | `labelThread` | `thread` | `label` | For each label, the first to put it on or take it off decides, even if that changes nothing | One you took off stays off | Yes |
 | `unlabelThread` | `thread` | `label` | The same | **Takes off only one that a rule put on** | Yes |
 | [`moveThread`](#when-your-rule-moves-a-thread) | `thread` | `place`. **It [cancels the thread's timer](#moving-a-thread-cancels-its-timer)** | The first that can be done decides | A rule for a later message or time can move it again | Yes, if still in `inbox` |
-| [`setThread`](#marking-a-thread-read-or-unread) | `thread` | `read`: `true` or `false`. Only in `time.comes` and `thread.moved` | The first decides | What you mark in the same change stands | Yes |
+| [`setThread`](#marking-a-thread-seen-or-unseen) | `thread` | `seen`: `true` or `false`. Only in `time.comes` and `thread.moved` | The first decides | What you mark in the same change stands | Yes |
 | [`setTimer`](#timers) | `thread` | `at`, and up to 10 of the rule's own, which [`timer`](MODULES.md#timer) gives back. **A [later move cancels it](#moving-a-thread-cancels-its-timer)** | The first that can be done decides | One set in the same change as a move stands. A rule for a later message or time can set another | Yes, with the move, or [for `thread.moved`](#making-one) |
 | [`summariseThread`](#summaries) | `thread` | `summariser`. With `summariser=text`, `text` | `none` wins. Otherwise the first decides | – | Yes |
 | [`addMessage`](#adding-a-message) | `thread` | `type`, `text` | Each adds its own, up to 2 | One you deleted or finished stays so | Yes, one a thread |
@@ -554,15 +554,15 @@ and not a new action.
 
 | Field | May be | If several rules set it | By hand |
 | --- | --- | --- | --- |
-| `read` | `true`, or `false` | The first decides. Until 2026-12-31 it was to be only `true`, and any was enough | Marking it unread stands |
+| `seen` | `true`, or `false` | The first decides. Until 2026-12-31 it was to be only `true`, and any was enough | Marking it unseen stands |
 | `senderKind` | A [kind of sender](ORGANISING.md#who-sent-it-and-what-its-about), such as `"person"` | The first decides | Can't be set by hand, only by a rule |
 | `about` | [What it is about](ORGANISING.md#who-sent-it-and-what-its-about), by reference, as a module such as [`github`](MODULES.md#github) gave it. It can't be written in a rule | The first decides | The same |
 
-- **`read` never hides something else unread.** A thread is unread [if any message in it is](DATA-MODEL.md#read-state) (5.6), and
-  the rule marks only its own, so a friend's unread email in the same thread still shows.
+- **`seen` never hides something else unseen.** A thread is unseen [if any message in it is](DATA-MODEL.md#read-state) (5.6), and
+  the rule marks only its own, so a friend's unseen email in the same thread still shows.
 - **One step can set one field or several,** and needs at least one. For each field, the first rule to set it decides, so a
   rule below can still set another. If a value in a step can't be, the step sets nothing and the rule ends.
-- **So far** `read` (5.4), `senderKind` and `about` (5.8) are built.
+- **So far** `seen` (5.4), `senderKind` and `about` (5.8) are built.
 - **Set `about` in a step of its own.** If the module gave none, the whole step is skipped, and so would be a `senderKind` in it.
 - **`senderKind` and `about` replace what the type said,** so a wrong guess is put right for everything from an address. The
   message and its thread have the rule's, and so do the rules below for `senderKind`, as no module gives them `about`. The [stored envelope](DATA-MODEL.md#backup-restore-and-export) keeps the
@@ -665,7 +665,7 @@ pipeline", when one fails.
 - **Only types that core saves and that are private, for now.** That goes by [the type's
   manifest](TYPE-CONTRACT.md#private-types), and is checked when the rule is saved and again when it runs. A type that
   core doesn't know is refused.
-- **It is quiet.** It isn't incoming or unread. It runs no rules, moves nothing and notifies nobody, and sits just
+- **It is quiet.** It isn't incoming or unseen. It runs no rules, moves nothing and notifies nobody, and sits just
   after the message that caused it. If the rule also archives, it is archived too.
 - **Marked as written by that rule,** on the message and in the thread's `open`. Deleting the rule leaves it there.
 - **Once for each message and rule, however often delivered.** Its ID comes from those two. So a rule that says
@@ -750,13 +750,13 @@ rule newsletters "Newsletters"
 
 - **This one goes below "Join",** which gives the message its thread, and above "Back again". It moves a new thread,
   which has no place yet, or one that is filed already.
-- **`thread.hasUnread` and `thread.hasOpen`** say whether anything else in the thread is unread, or still [to be
-  done](ORGANISING.md#messages-to-be-done).
+- **`thread.seen` and `thread.hasOpen`** say whether everything else in the thread is seen, and whether anything else is still
+  [to be done](ORGANISING.md#messages-to-be-done).
 - **The first rule to choose a place wins,** so "Answers" and "Back again" below it do nothing.
 - **A later message that the rule doesn't match brings the thread back as usual,** by "Back again". If a person
   replies in a thread of notifications your rule archives, you see it.
 - **The thread's place always says that a rule did it, and which.** The thread is in `all` and in every search, and
-  stays unread unless the rule also says `setMessage message=trigger.message read=true`.
+  stays unseen unless the rule also says `setMessage message=trigger.message seen=true`.
 
 ### Timers
 
@@ -871,7 +871,7 @@ owner, 2027-01-01):
   that can't be read, is left out or ends there, and the other rules still count. A thread that no rule moved then stays where it
   is. That it is tried again an hour later is **superseded**, as it could be for ever. What to do when a module of a plugin fails
   is open until there are some.
-- **A thread that comes back stays read or unread as it was,** and where its newest message puts it in the list. Its place's entry
+- **A thread that comes back stays seen or unseen as it was,** and where its newest message puts it in the list. Its place's entry
   says by which rule it came, when and from where.
 - **If a rule moved the thread, [`thread.moved`](#after-a-thread-moves) runs then,** in the same commit (6.26).
 
@@ -882,15 +882,15 @@ timer (the owner, 2026-12-29). A new thread's first place counts. **Built in 6.2
 rule:
 
 ```text
-rule archived-is-read "Archived is read"
+rule archived-is-seen "Archived is seen"
   run thread thread=trigger.thread
   if thread.place is archive
   if trigger.movedBy is you
-  setThread thread=trigger.thread read=true
+  setThread thread=trigger.thread seen=true
 ```
 
-**So a rule, and not a client, decides that archiving marks as read.** What a rule of yours archives stays unread, as you may not
-have seen it. This other starting rule is why trash and spam are emptied. It comes with 9.1, as what it is for does:
+**So a rule, and not a client, decides that archiving marks as seen.** What a rule of yours archives stays unseen, as you may not
+have looked at it. This other starting rule is why trash and spam are emptied. It comes with 9.1, as what it is for does:
 
 ```text
 rule keep-30 "Keep for 30 days"
@@ -908,12 +908,12 @@ rule keep-30 "Keep for 30 days"
 - **It runs after the other list, and [after everything](#after-everything),** and sees only where the thread ended up.
   It is a run of its own, so the first to choose here doesn't compete with the first there. It runs only if the thread's place is
   another than before the change, however often rules moved it on the way.
-- **It sees all that the change did,** so `thread.hasUnread` counts a message that has just arrived, and `thread.labels` has what
+- **It sees all that the change did,** so `thread.seen` counts a message that has just arrived, and `thread.labels` has what
   you put on with the move.
 - **`trigger.movedBy` is who chose the place where the thread ended up.** So when new mail brings back a thread as you archive it, that is
   `rule:back-again`, and not `you`. It stays so for the whole run. If a rule here moves the thread on to `archive`, one below it
   sees that place, and still sees `you` if you made the first move.
-- **If mail arrives while it runs, nothing is saved and it all starts again,** with that mail there. So no rule marks read
+- **If mail arrives while it runs, nothing is saved and it all starts again,** with that mail there. So no rule marks as seen
   what it didn't see.
 - **What it does is in [the same commit](DATA-MODEL.md#commits) as the move,** and shares the [limits for one
   message](#checks-when-saving).
@@ -952,14 +952,14 @@ rule old-newsletters "Old newsletters"
 
 **A new number is for threads that move from then on.** For the others, [apply the rule](#making-one).
 
-#### Marking a thread read or unread
+#### Marking a thread seen or unseen
 
-**`setThread` with `read=true` marks the whole thread read, and with `read=false` marks the last message that came in unread**
-(6.26), as [by hand](DATA-MODEL.md#read-state). `read` is the only field so far, and has to be there.
+**`setThread` with `seen=true` marks the whole thread seen, and with `seen=false` marks the last message that came in unseen**
+(6.26), as [by hand](DATA-MODEL.md#read-state). `seen` is the only field so far, and has to be there.
 
 - **Only a rule with no message can use it.** One for a message that arrives [marks that message](#setting-a-field-of-the-message).
 - **If you mark the thread in the same change as you move it, that stands.** So a client can undo an archiving, with the place and
-  `read` that the thread had.
+  `seen` that the thread had.
 
 #### Trash and spam
 
@@ -1089,7 +1089,7 @@ stops these:
   haven't seen goes to `archive`, `trash` or `spam`, or loses [the timer you gave
   it](#moving-a-thread-cancels-its-timer).
 - **A timer that comes when things have changed.** A login code's thread is archived after its hour, even if somebody
-  has since answered in it, as in `now` a new message moves nothing. A rule can check `thread.hasUnread` first.
+  has since answered in it, as in `now` a new message moves nothing. A rule can check `thread.seen` first.
 - **A thread in `day` that no timer brings back,** as when its date was more than 400 days ahead. It waits until
   something arrives.
 - **A rule for `thread.moved` that deletes.** If another moves whole threads for an email, that email deletes a thread.
@@ -1126,10 +1126,10 @@ rule not-left-in-trash "Not left in Trash"
   if thread.place is trash
   moveThread thread=message.thread place=inbox
 
-rule new-mail-is-unread "New mail is unread"
+rule new-mail-is-unseen "New mail is unseen"
   run message message=trigger.message
   if message.incoming is true
-  setMessage message=trigger.message read=false
+  setMessage message=trigger.message seen=false
 ```
 
 - **They are real rules, and this is exactly what runs.** `message.thread` is there once a rule has joined the
@@ -1142,7 +1142,7 @@ rule new-mail-is-unread "New mail is unread"
   in a thread that is in `trash`. A rule that chose `trash` for this message still wins, as the first to choose. Mail
   brought out this way sends no notification.
 - **Below them is a safety net in core's code.** If the handler itself fails, core stores the message in a new thread,
-  in `inbox`, unread.
+  in `inbox`, unseen.
 - **They run again, with the starting rules, for mail that somebody missed when they [moved its
   thread](ORGANISING.md#moving-a-thread-that-has-just-changed).** Then only a place that they choose counts.
 
@@ -1300,7 +1300,7 @@ reading](#how-rules-are-shown-here):
 | `time.comes` | Emptying | `run` thread, `thread=trigger.thread`; `if` `thread.place` is `["trash", "spam"]`; `run` timer, `thread=trigger.thread`; `if` `timer.next` missing; [`deleteForGood thread=trigger.thread`](#deleting-for-good); `stop` |
 | | Its time | `run` timer, `thread=trigger.thread`; `if` `timer.next` exists; `moveThread thread=trigger.thread place=timer.next` |
 | | Notify when it's back | `run` thread, `thread=trigger.thread`; `if` `thread.place` is now; `notify thread=trigger.thread phone=true` |
-| `thread.moved` | Archived is read (6.26) | [Above](#after-a-thread-moves) |
+| `thread.moved` | Archived is seen (6.26) | [Above](#after-a-thread-moves) |
 | | Keep for 30 days | [Above](#after-a-thread-moves) |
 
 - **`isNot` also holds when there is no place yet,** or no thread. "Notify" names the places that are quiet, so it
@@ -1326,7 +1326,7 @@ reading](#how-rules-are-shown-here):
   that reads `thread.next`, which isn't there any more. So nothing comes back until that copy is changed for the new one.
 - **"Blocked senders":** mail from somebody you blocked arrives like any other. As for "Its time", an account from before 6.21 that
   has its own copy of the rules has to [add it](#when-starting-rules-change), and that brings the label "Blocked" too.
-- **"Archived is read":** a thread that you archive stays unread, if it was. As for "Its time", an account from before 6.26 has
+- **"Archived is seen":** a thread that you archive stays unseen, if it was. As for "Its time", an account from before 6.26 has
   to add it.
 - **"Out of Spam":** when you answer something in `spam`, the thread stays there, and is deleted with your answer in it.
 
@@ -1451,7 +1451,7 @@ A mistake would reach strangers in your name, so it needs all of this first:
 From [the spike](../../../spikes/rules/README.md), which has more on each:
 
 - **Anyone with the label a rule goes by is trusted with the others' parcels.** A shop that quotes another's
-  tracking number can draw the courier's later mail to its own thread. The mail stays unread and in every search.
+  tracking number can draw the courier's later mail to its own thread. The mail stays unseen and in every search.
 - **A new order that arrives as a reply** to an earlier email starts a thread of its own, away from that email.
 - **A rule that doesn't check the sender can be fooled,** as "Newsletters" can, into archiving forged mail.
 - **Not tried at all:** real parsers, how long a call takes, how often real mail makes rules run again, and what a

@@ -34,7 +34,7 @@ rule build-passed "Build passed"
   joinThread message=trigger.message thread=build.thread
   tagThread thread=joinThread.thread value=build.branch
   finishMessages thread=joinThread.thread rule=build-failed
-  setMessage message=trigger.message read=true
+  setMessage message=trigger.message seen=true
   run thread thread=joinThread.thread
   if thread.hasOpen is false
   moveThread thread=joinThread.thread place=archive

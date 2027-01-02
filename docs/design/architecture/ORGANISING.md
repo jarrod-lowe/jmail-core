@@ -56,8 +56,8 @@ A client can then always answer "why is this here?" and "since when?".
 - **Built-in labels are part of core's release,** in one data file. They aren't stored for each account, so adding one needs
   no change to stored data. They can't be deleted or renamed.
 - **`flagged` is a built-in label** that you or a rule can put on, and doesn't count towards the 9.
-- **`sent`, `drafts`, `unread` and `all`** are built-in labels only core puts on, worked out from the messages and
-  the place. `all` is everything but trash and spam, and `unread` leaves those out too (the owner, 2026-12-31).
+- **`sent`, `drafts`, `unseen` and `all`** are built-in labels only core puts on, worked out from the messages and
+  the place. `all` is everything but trash and spam, and `unseen` leaves those out too (the owner, 2026-12-31).
 - A rule can't add a tenth label. It is skipped, and logged. One that the rules take off for the same message still counts, so
   that the message [fits in its commit](DATA-MODEL.md#commits). The next message finds the room.
 - Deleting a label takes it off every thread and [contact](#contacts), as a [job](DATA-MODEL.md#deleting-for-good), and
@@ -75,7 +75,7 @@ it leaves. A new message in a thread leaves its labels as they are.
 ### Labels are in the search index
 
 **Not yet: this is 6.29, which is done with 6.5** (the owner, 2027-01-02). Since 6.8, core looks up which messages have a label and
-names them in the search, [as for places](../SEARCH-DESIGN.md#by-place-label-unread-and-flagged), which finds all of up to 500.
+names them in the search, [as for places](../SEARCH-DESIGN.md#by-place-label-unseen-and-flagged), which finds all of up to 500.
 
 Narrowing a search is what your own labels are for, so **the search must apply them, not drop results
 afterwards**. Checking them later could lose the right message before its label was looked at.
@@ -90,7 +90,7 @@ afterwards**. Checking them later could lose the right message before its label 
 - `enrich` does the rewriting, minutes later at most. Core still checks labels against DynamoDB before
   replying, so a label taken off never shows. One just added may be missed until then, and the reply
   says `incomplete` while a rewrite is waiting.
-- **Places, `flagged` and `unread` aren't `indexed`,** as they change all the time. A search with one of those is still
+- **Places, `flagged` and `unseen` aren't `indexed`,** as they change all the time. A search with one of those is still
   checked afterwards. So is leaving out trash and spam.
 
 ## Places
@@ -145,7 +145,7 @@ to confirm it. The [`thread.moved` rules](RULES.md#after-a-thread-moves) have ru
 ### Moving a thread that has just changed
 
 A reply can arrive while a thread is being archived on a phone that hasn't heard of it, above all one that is
-offline. The user would never see it. So **each thread in a `threads:modify` call that moves it or marks it read
+offline. The user would never see it. So **each thread in a `threads:modify` call that moves it or marks it seen
 carries `arrived`**, as the client had it (the owner, 2026-12-31). Core numbers the messages that come in to a thread, 1, 2, 3 and
 so on, and every thread that it gives has the last number. What has a higher one, the client missed.
 
@@ -165,13 +165,13 @@ millisecond, and one that core got late, whose time is earlier than what the cli
   that is what `trigger.now` is then. If its time has passed, it comes within the hour. It replaces one that you set with the
   move, as it would if the message had come just after.
 - **[`thread.moved`](RULES.md#after-a-thread-moves) runs once,** after all of that.
-- **Marking read marks only what was seen,** so the newer message and the thread stay unread. Every message that was
-  seen is marked read (the owner, 2026-12-31, in 5.6). Before, only the last of those to arrive was.
+- **Marking seen marks only what the client had,** so the newer message and the thread stay unseen. Every message that the
+  client had is marked (the owner, 2026-12-31, in 5.6). Before, only the last of those to arrive was.
 - Moving to `spam` or `trash`, or deleting for good, is refused with `conflict` instead. So is any move with more than 100
   missed messages (the owner, 2026-12-31).
 - **Undo works the same way,** as it is an ordinary change carrying `arrived`. It puts back the place and the timer
-  together. A rule can have marked the thread read as it moved, such as ["Archived is read"](RULES.md#after-a-thread-moves). So an
-  undo sends `read` as false too, if the thread was unread.
+  together. A rule can have marked the thread seen as it moved, such as ["Archived is seen"](RULES.md#after-a-thread-moves). So an
+  undo sends `seen` as false too, if the thread was unseen.
 - Other labels don't need it.
 - After a `conflict` the result has the thread as it is now, and the other threads in the call still move (the owner,
   2026-12-31).
@@ -257,7 +257,7 @@ What core knows about a contact:
 | `id` | `ct_` and 26 random characters. It never changes |
 | `name` | May be left out. Plain text of 1 to 100 characters, tidied as [a label's](#labels) is. Two contacts can have the same |
 | `addresses` | 1 to 10, each a `kind` and a `value`. The only kind so far is `email` |
-| `labels` | Up to 9 of your own, as on a thread. Never a place or another built-in one, such as `unread` or `flagged`, as those are about mail |
+| `labels` | Up to 9 of your own, as on a thread. Never a place or another built-in one, such as `unseen` or `flagged`, as those are about mail |
 
 - **An account can have 1,000 contacts, with 2,500 addresses between them,** so that the list is always one reply. AWS lets a
   function send 6 MB, and 10 addresses for each could take more, if all were as long and as odd as an address can be.

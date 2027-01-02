@@ -256,7 +256,7 @@ What was agreed (the owner, 2027-01-01):
 - **Up to 50 threads, and no second page.** So "200+" in step 7 is superseded too.
 - **Nothing is cut off for being a poor match,** as a search by meaning always finds something. Each thread says instead whether
   it was found by its words, its meaning or both.
-- **Threads in trash and spam are left out,** unless a search [names one of those places](#by-place-label-unread-and-flagged).
+- **Threads in trash and spam are left out,** unless a search [names one of those places](#by-place-label-unseen-and-flagged).
   They are still in the index, so they are dropped afterwards.
 - **If the model gives no vector, the search is by words alone,** and the reply says so. It has 3 seconds, with its retries.
 - **Marking what matched, and exact phrases, are 6.28.**
@@ -292,7 +292,7 @@ Agreed with the owner on 2027-01-02, for step 6.8 of the plan. **Done in test (2
 - **Mail from before 6.7 has no rows for its addresses** until 6.5. So it isn't listed, and isn't counted: a search by meaning may
   then miss some of a sender's oldest mail, and not say so.
 
-##### By place, label, unread and flagged
+##### By place, label, unseen and flagged
 
 These are about the thread, and the index has none of them. So core looks up which messages to search first, in
 [`named.go`](../../internal/kernel/search/named.go):
