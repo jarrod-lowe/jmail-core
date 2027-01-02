@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -168,7 +169,9 @@ func (w *World) Copy(message, id, thread string, at time.Time) {
 	w.changeThread(thread, func(row rows.Item) {
 		number = lists.Arrived(row) + 1
 		numbers := unread.Of(row).With(number)
-		row["arrived"] = rows.Number(number)
+		count, err := strconv.ParseInt(row["count"].(*types.AttributeValueMemberN).Value, 10, 64)
+		w.must(err)
+		row["arrived"], row["count"] = rows.Number(number), rows.Number(count+1)
 		numbers.Save(row)
 	})
 	w.Change(message, func(row rows.Item) {

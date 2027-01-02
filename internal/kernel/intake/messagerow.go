@@ -137,6 +137,7 @@ func setDeliveredTo(message rows.Item, addresses []types.AttributeValue) {
 }
 
 // The names in a thread's row of what puts its messages in order. Each is the position of a message.
+// A search takes the messages of a short thread from the first two and the count, so whatever removes a message changes them too.
 const (
 	first  = "first"
 	last   = "last"
